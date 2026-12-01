@@ -270,6 +270,61 @@ describe('putRepresentation', () => {
     expect(await ranked(spot)).toEqual([proxy, made])
     expect(await source.V(proxy).outE('IS').count().next()).toMatchObject({ value: 0 })
   })
+
+  describe('onto a chosen Content', () => {
+    it('versions the Content it names, though a better one has its type', async () => {
+      const spot = await addSpot(source)
+      const first = await putRepresentation({ source, spot, ...svg, cid: 'bafyA' })
+      const second = await putRepresentation({ source, spot, ...svg, cid: 'bafyB', alternative: true })
+      await publish(second)
+      expect(await putRepresentation({ source, spot, ...svg, cid: 'bafyB2', content: await uuidOf(second) }))
+      .toBe(second)
+      const { blobs } = (await held(spot)).find(({ content }) => content === second)!
+      expect(blobs).toEqual([
+        expect.objectContaining({ cid: 'bafyB', previous: [] }),
+        expect.objectContaining({ cid: 'bafyB2', previous: ['bafyB'] }),
+      ])
+      expect(await ranked(spot)).toEqual([first, second])
+    })
+
+    it('overwrites its unpublished Blob in place, as for the best', async () => {
+      const spot = await addSpot(source)
+      await putRepresentation({ source, spot, ...svg, cid: 'bafyA' })
+      const second = await putRepresentation({ source, spot, ...svg, cid: 'bafyB', alternative: true })
+      await putRepresentation({ source, spot, ...svg, cid: 'bafyB2', size: 13, content: await uuidOf(second) })
+      const { blobs } = (await held(spot)).find(({ content }) => content === second)!
+      expect(blobs).toEqual([expect.objectContaining({ cid: 'bafyB2', size: 13, previous: [] })])
+    })
+
+    it('won’t version a Content the Spot doesn’t hold', async () => {
+      const spot = await addSpot(source)
+      const other = await addSpot(source)
+      const elsewhere = await putRepresentation({ source, spot: other, ...svg, cid: 'bafyA' })
+      await expect(putRepresentation({ source, spot, ...svg, cid: 'bafyB', content: await uuidOf(elsewhere) }))
+      .rejects.toThrow(/no Content “[0-9a-f-]{36}” here/)
+      await expect(putRepresentation({ source, spot, ...svg, cid: 'bafyB', content: '🎩 nonesuch' }))
+      .rejects.toThrow('There’s no Content “🎩 nonesuch” here to add a version to.')
+      expect(await ranked(spot)).toEqual([])
+    })
+
+    it('won’t version a proxy, whose versions are its target’s', async () => {
+      const spot = await addSpot(source)
+      const other = await addSpot(source)
+      const { content: target } = await attach(source, { to: other, type: 'image/svg+xml', cid: 'bafyT' })
+      const { content: proxy } = await attach(source, { to: spot, type: 'image/svg+xml', mounts: target })
+      await expect(putRepresentation({ source, spot, ...svg, cid: 'bafyNew', content: await uuidOf(proxy) }))
+      .rejects.toThrow(/mounts another’s Content/)
+      expect(await source.V(proxy).outE('IS').count().next()).toMatchObject({ value: 0 })
+    })
+
+    it('won’t version a Content of another type', async () => {
+      const spot = await addSpot(source)
+      const png = await putRepresentation({ source, spot, type: 'image/png', cid: 'bafyPNG', size: 1, now })
+      await expect(putRepresentation({ source, spot, ...svg, cid: 'bafySVG', content: await uuidOf(png) }))
+      .rejects.toThrow('“image/svg+xml” can’t be a version of “image/png”.')
+      expect(await ranked(spot)).toEqual([png])
+    })
+  })
 })
 
 describe('hold & release', () => {

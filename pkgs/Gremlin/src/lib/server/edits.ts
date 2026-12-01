@@ -311,14 +311,37 @@ async function currentBlob(
   }
 }
 
+/** The Content `uuid` that `spot` holds, if a `type` version can go on it. */
+async function versionable(
+  { source, spot, uuid, type }:
+  { source: GraphTraversalSource, spot: Id, uuid: string, type: string },
+) {
+  const held = (
+    (await holdingsOf({ source, spot })).find((holding) => holding.uuid === uuid)
+  )
+  if(!held) {
+    throw new Error(`There’s no Content “${uuid}” here to add a version to.`)
+  }
+  if(held.mounts != null) {
+    throw new Error(
+      `“${uuid}” mounts another’s Content, so its versions are theirs to add.`
+    )
+  }
+  if(held.type !== type) {
+    throw new Error(`“${type}” can’t be a version of “${held.type}”.`)
+  }
+  return held
+}
+
 /**
- * Writes `cid` to `spot`’s best Content of `type`, or, given
- * `alternative` or when there’s none, to a new Content ranked last.
- * Data over a published Blob is a new version naming it `previous`;
- * over an unpublished one, it replaces that Blob’s. The Content’s id.
+ * Writes `cid` to `spot`’s Content `content`, else its best Content of
+ * `type`, or, given `alternative` or when there’s none, to a new
+ * Content ranked last. Data over a published Blob is a new version
+ * naming it `previous`; over an unpublished one, it replaces that
+ * Blob’s. The Content’s id.
  */
 export async function putRepresentation(
-  { source, spot, type, cid, size, now, alternative = false }:
+  { source, spot, type, cid, size, now, alternative = false, content }:
   {
     source: GraphTraversalSource
     spot: Id
@@ -327,6 +350,8 @@ export async function putRepresentation(
     size: number
     now: string
     alternative?: boolean
+    /** The uuid of the held Content to version. */
+    content?: string
   },
 ) {
   const blob = (from: string) => (
@@ -342,9 +367,15 @@ export async function putRepresentation(
     .select('blob')
   )
 
-  const best = alternative ? undefined : (
-    (await holdingsOf({ source, spot }))
-    .find((held) => held.type === type && held.mounts == null)
+  const best = (
+    content != null ? (
+      await versionable({ source, spot, uuid: content, type })
+    ) : alternative ? (
+      undefined
+    ) : (
+      (await holdingsOf({ source, spot }))
+      .find((held) => held.type === type && held.mounts == null)
+    )
   )
   if(!best) {
     const { value } = await (

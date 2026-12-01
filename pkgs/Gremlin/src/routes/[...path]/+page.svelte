@@ -21,6 +21,7 @@
   import { notices } from '#lib/remotes/notices.remote.js'
   import { logHeader, within } from '#lib'
   import { partsOf } from '#lib/search.js'
+  import { queryOf, viewOf } from '#lib/views.js'
   import Eyes from '#assets/infinity eyes.svg'
   import Background from '#assets/background.svg'
 
@@ -28,6 +29,7 @@
   let path = $state(
     page.params.path?.split('/').filter(Boolean) ?? []
   )
+  let view = $state(viewOf(page.url.searchParams))
   let dualPanes = $state(false)
   let query = $state('')
   let addSpotDialog = $state<HTMLDialogElement>()
@@ -60,6 +62,7 @@
       .filter(Boolean)
       ?? []
     )
+    view = viewOf(to?.url.searchParams ?? new URLSearchParams())
   })
 
   function log(msg: unknown) {
@@ -71,11 +74,14 @@
     const current = (
       page.url.pathname.split('/').map(decodeURI).filter(Boolean)
     )
-    if(current.join('/') === path.join('/')) return
-    goto(
-      resolve(path.length > 0 ? `${path.join('/')}/` : ''),
-      { reset: false },
-    )
+    if(
+      current.join('/') === path.join('/')
+      && queryOf(viewOf(page.url.searchParams)) === queryOf(view)
+    ) return
+    const at = resolve(path.length > 0 ? `${path.join('/')}/` : '')
+    // `resolve()` takes no query, so the asked-for view rides after it.
+    // eslint-disable-next-line svelte/no-navigation-without-resolve
+    goto(`${at}${queryOf(view)}`, { reset: false })
   })
 
   // The log renders HTML, & an Update’s fields are whatever its sender
@@ -265,6 +271,7 @@
   <FileView
     bind:path
     bind:query
+    bind:view
     me={whoAmI}
     onerror={(msg: string) => (errorMsg = msg)}
     {log}

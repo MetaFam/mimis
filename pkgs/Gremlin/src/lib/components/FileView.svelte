@@ -3,10 +3,12 @@
   import Breadcrumbs from './Breadcrumbs.svelte'
   import FileBrowser from './FileBrowser.svelte'
   import relocations, { follow } from '#lib/relocations.svelte.js'
+  import { SPOTS, type View } from '#lib/views.js'
 
   let {
     path = $bindable([]),
     query = $bindable(''),
+    view = $bindable(SPOTS),
     me = null,
     hidden = false,
     onerror = () => {},
@@ -14,6 +16,7 @@
   }: {
     path?: Array<string>
     query?: string
+    view?: View
     me?: string | null
     hidden?: boolean
     onerror?: (msg: string) => void
@@ -32,10 +35,10 @@
 
 <section id="browse" {hidden}>
   <nav id="crumbs">
-    <Breadcrumbs bind:path address={me} {onerror}/>
+    <Breadcrumbs bind:path bind:view address={me} {onerror}/>
   </nav>
   <section id="files">
-    <FileBrowser bind:path bind:query {me} {onerror} {log}/>
+    <FileBrowser bind:path bind:query bind:view {me} {onerror} {log}/>
   </section>
 </section>
 

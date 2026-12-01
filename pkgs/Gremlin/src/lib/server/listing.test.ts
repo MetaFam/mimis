@@ -70,7 +70,7 @@ describe('resolveSpots', () => {
 })
 
 const as = (id: string, mounts?: string): Content => ({
-  id, uuid: id, type: 'image/svg+xml', cid: `bafy${id}`, size: 1, spot: 0,
+  id, uuid: id, type: 'image/svg+xml', cid: `bafy${id}`, size: 1, spot: 0, versions: 1,
   ...(mounts == null ? {} : { mounts }),
 })
 const idsOf = (contents: Array<Content>) => contents.map(({ id }) => id)
@@ -163,6 +163,49 @@ describe('ranked listings', () => {
     await putRepresentation({ source, spot, type: 'text/plain', cid: 'bafyV2', size: 2, now })
     expect((await listingAt(ids.get('')!, ['x'])).contents)
     .toEqual([expect.objectContaining({ id: content, cid: 'bafyV2', size: 2 })])
+  })
+
+  describe('counts each Content’s versions (FR-007)', () => {
+    const versionsOf = async (path: Array<string> = ['x']) => (
+      (await listingAt(ids.get('')!, path)).contents.map(({ versions }) => versions)
+    )
+    const publish = (content: Id) => (
+      source.V(content).outE('IS').property('published', '["p"]').toList()
+    )
+
+    it('counts one for a fresh Content', async () => {
+      await putRepresentation({ source, spot: ids.get('x')!, type: 'text/plain', cid: 'bafyV1', size: 1, now })
+      expect(await versionsOf()).toEqual([1])
+    })
+
+    it('counts a new version over a published one, but not an overwrite', async () => {
+      const spot = ids.get('x')!
+      const content = await putRepresentation({ source, spot, type: 'text/plain', cid: 'bafyV1', size: 1, now })
+      await publish(content)
+      await putRepresentation({ source, spot, type: 'text/plain', cid: 'bafyV2', size: 2, now })
+      expect(await versionsOf()).toEqual([2])
+      await putRepresentation({ source, spot, type: 'text/plain', cid: 'bafyV3', size: 3, now })
+      expect(await versionsOf()).toEqual([2])
+    })
+
+    it('counts a proxy’s target’s versions', async () => {
+      const theirs = await addSpot(source)
+      const content = await putRepresentation({ source, spot: theirs, type: 'image/png', cid: 'bafyT1', size: 1, now })
+      await publish(content)
+      await putRepresentation({ source, spot: theirs, type: 'image/png', cid: 'bafyT2', size: 1, now })
+      await attach(source, { to: ids.get('x')!, type: 'image/png', mounts: content })
+      expect(await versionsOf()).toEqual([2])
+    })
+
+    it('counts a child’s Contents’ versions', async () => {
+      const hat = await addSpot(source)
+      await link(source, { from: ids.get('x')!, to: hat, name: 'hat' })
+      const content = await putRepresentation({ source, spot: hat, type: 'image/png', cid: 'bafyH1', size: 1, now })
+      await publish(content)
+      await putRepresentation({ source, spot: hat, type: 'image/png', cid: 'bafyH2', size: 1, now })
+      const child = (await listingAt(ids.get('')!, ['x'])).children.find(({ name }) => name === 'hat')!
+      expect(child.contents.map(({ versions }) => versions)).toEqual([2])
+    })
   })
 
   it('takes the greatest `IS` uuid of several current Blobs', async () => {

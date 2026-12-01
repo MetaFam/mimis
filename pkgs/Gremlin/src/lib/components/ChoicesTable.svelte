@@ -3,24 +3,33 @@
   import { place, ranking } from '#lib/remotes/ranking.remote.js'
   import { listing, type Content } from '#lib/remotes/listing.remote.js'
   import { addFiles } from '#lib/ipfs.js'
-  import { RANK_DRAG, toHTTP } from '#lib'
+  import { RANK_DRAG, menuOn, navigateOnClick, toHTTP } from '#lib'
   import { sizeOf } from '#lib/size.js'
 
   let {
     path,
     contents,
+    href,
+    open,
+    menu,
     onerror = () => {},
   }: {
     path: Array<string>
     /** The listing’s Contents, shown until, or if, ranking can’t be had. */
     contents: Array<Content>
+    /** The address of a Content’s own view. */
+    href: (content: Content) => string
+    /** Shows a Content on its own. */
+    open: (content: Content) => void
+    /** Opens a Content’s menu. */
+    menu?: (evt: MouseEvent, content: Content) => void
     onerror?: (msg: string) => void
   } = $props()
 
   type Row = Content & { own?: boolean }
 
   let busy = $state(false)
-  /** The place a dragged row would take. */
+  /** The row a drag is over: the place a row would take, or the Content a file would version. */
   let over = $state<number | null>(null)
 
   const message = (err: unknown) => (
@@ -52,7 +61,35 @@
       busy = false
     }
   }
+
+  /**
+   * A file dropped on a row is a new version of its Content. The items
+   * are read before any `await`, since the browser empties them after.
+   */
+  async function addVersion(row: Row, items: Array<DataTransferItem>) {
+    const dropped = items.filter(({ kind }) => kind === 'file')
+    const file = dropped.length === 1 ? dropped[0].getAsFile() : null
+    if(!file || dropped[0].webkitGetAsEntry()?.isDirectory) {
+      onerror('Drop one file on a Content to add a version of it.')
+      return
+    }
+    busy = true
+    try {
+      const [added] = await addFiles({ path, files: [file], onto: true, content: row.uuid })
+      if(added != null && typeof added === 'object' && 'error' in added) {
+        throw new Error(String(added.error))
+      }
+      ranking({ path }).refresh()
+      listing({ path }).refresh()
+    } catch(err) {
+      onerror(message(err))
+    } finally {
+      busy = false
+    }
+  }
 </script>
+
+<!-- eslint-disable svelte/no-navigation-without-resolve -- Its hrefs arrive resolved, with the view’s query after them. -->
 
 {#snippet table(rows: Array<Row>, ranked: boolean)}
   <table class="choices">
@@ -63,6 +100,7 @@
         <th scope="col">Preview</th>
         <th scope="col">Type</th>
         <th scope="col">Size</th>
+        <th scope="col">Versions</th>
         {#if ranked}
           <th scope="col">Layer</th>
           <th scope="col"><span class="hidden">Move</span></th>
@@ -70,10 +108,17 @@
       </tr>
     </thead>
     <tbody>
-      {#each rows as { id, cid, type, size, own }, index (id)}
+      {#each rows as row, index (row.id)}
+        {@const { id, cid, type, size, versions, own } = row}
+        {@const opening = navigateOnClick({
+          target: path,
+          set: () => open(row),
+          ...(menu ? { menu: (evt: MouseEvent) => menu(evt, row) } : {}),
+        })}
         <!--
-          A row dropped on another takes its place. Anything else,
-          such as dropped files, falls through to the page.
+          A row dropped on another takes its place, & a file dropped on
+          one is a version of its Content. Files dropped below the rows
+          fall through to the page, which adds them as new Contents.
         -->
         <tr
           draggable={ranked && !busy}
@@ -83,7 +128,8 @@
             if(evt.dataTransfer) evt.dataTransfer.effectAllowed = 'move'
           }}
           ondragover={(evt) => {
-            if(!ranked || !evt.dataTransfer?.types.includes(RANK_DRAG)) return
+            const types = evt.dataTransfer?.types ?? []
+            if(!(ranked && types.includes(RANK_DRAG)) && !types.includes('Files')) return
             evt.preventDefault()
             over = index
           }}
@@ -91,8 +137,15 @@
             if(over === index) over = null
           }}
           ondragend={() => over = null}
+          {...(menu ? menuOn((evt) => menu(evt, row)) : {})}
           ondrop={(evt) => {
             over = null
+            if(evt.dataTransfer?.types.includes('Files')) {
+              evt.preventDefault()
+              evt.stopPropagation()
+              addVersion(row, [...evt.dataTransfer.items])
+              return
+            }
             const dragged = evt.dataTransfer?.getData(RANK_DRAG)
             if(!ranked || !dragged) return
             evt.preventDefault()
@@ -102,15 +155,16 @@
           }}
         >
           <td class="rank">{index + 1}</td>
-          <td class="preview">
+          <td class="preview"><a href={href(row)} onclick={opening} draggable="false">
             {#if type.startsWith('image/')}
               <img src={toHTTP({ cid })} alt="" draggable="false"/>
             {:else}
-              <a href={toHTTP({ cid })} rel="external" target="_blank">View</a>
+              View
             {/if}
-          </td>
-          <td class="type">{type}</td>
+          </a></td>
+          <td class="type"><a href={href(row)} onclick={opening} draggable="false">{type}</a></td>
           <td class="size">{sizeOf(size)}</td>
+          <td class="versions">{versions}</td>
           {#if ranked}
             <td class="owner">{own ? 'yours' : 'mounted'}</td>
             <td class="move">
@@ -185,7 +239,7 @@
       outline: 2px dashed currentColor;
     }
 
-    & .rank, & .size {
+    & .rank, & .size, & .versions {
       text-align: end;
       font-variant-numeric: tabular-nums;
     }

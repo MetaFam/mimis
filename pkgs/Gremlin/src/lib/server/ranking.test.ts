@@ -66,6 +66,13 @@ describe('rankingAt', () => {
     .toEqual([false, false, false, false, false])
   })
 
+  it('counts each Content’s versions, as listings do (FR-007)', async () => {
+    await source.V(theirs[0]).outE('IS').property('published', '["p"]').toList()
+    await putRepresentation({ source, spot: aHat, type: 'image/svg+xml', cid: 'bafyA1v2', size: 1, now })
+    expect((await rankingAt({ source, address: b, path })).map(({ versions }) => versions))
+    .toEqual([2, 1, 1, 1, 1])
+  })
+
   it('ranks nothing at an empty path', async () => {
     expect(await rankingAt({ source, address: a, path: ['image'] })).toEqual([])
   })

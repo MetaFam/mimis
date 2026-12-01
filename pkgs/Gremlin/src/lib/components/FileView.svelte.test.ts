@@ -1,11 +1,15 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-svelte'
 import FileView from './FileView.svelte'
 import { relocate } from '#lib/relocations.svelte.js'
+import settings from '#lib/settings.svelte.js'
+import type { Listing } from '#lib/remotes/listing.remote.js'
+
+type Listed = (where?: { path: Array<string> }) => Promise<Listing> & { refresh: () => void }
 
 const { listing, searchSpots, renameSpot } = vi.hoisted(() => ({
-  listing: vi.fn(() => Object.assign(
-    Promise.resolve({ layers: [1], contents: [], children: [] }),
+  listing: vi.fn<Listed>(() => Object.assign(
+    Promise.resolve<Listing>({ layers: [1], contents: [], children: [] }),
     { refresh: vi.fn() },
   )),
   searchSpots: vi.fn(() => new Promise(() => {})),
@@ -17,6 +21,11 @@ const { listing, searchSpots, renameSpot } = vi.hoisted(() => ({
 vi.mock('#lib/remotes/listing.remote.js', () => ({ listing }))
 vi.mock('#lib/remotes/searchSpots.remote.js', () => ({ searchSpots }))
 vi.mock('#lib/remotes/renameSpot.remote.js', () => ({ renameSpot }))
+vi.mock('#lib/remotes/ranking.remote.js', () => ({
+  ranking: vi.fn(() => Object.assign(Promise.resolve([]), { refresh: vi.fn() })),
+  place: vi.fn(),
+}))
+vi.mock('#lib/ipfs.js', () => ({ addFiles: vi.fn() }))
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -93,5 +102,111 @@ describe('renaming from the breadcrumbs (US3)', () => {
     relocate({ from: ['a', 'b'], to: ['a', 'c'] })
     await vi.waitFor(() => expect(crumbs().map((crumb) => crumb.textContent?.replace('⇨', '').trim()))
     .toEqual(['', 'a/', 'c/', 'x/', '', 'a/']))
+  })
+})
+
+describe('which side of a Spot the breadcrumbs show', () => {
+  const crumbs = () => [...document.querySelectorAll('#crumbs li')]
+  const lastCrumb = () => crumbs().at(-1)!
+  const facet = () => lastCrumb().querySelector<HTMLElement>('.facet')
+  const name = () => lastCrumb().querySelector('span')!.textContent
+  const picture = (cid: string) => (
+    { id: cid, uuid: cid, cid, type: 'image/png', size: 1, spot: 2, versions: 1 }
+  )
+  const listed = (found: Listing) => (
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve(found), { refresh: vi.fn() },
+    ))
+  )
+  const both = {
+    layers: [1],
+    contents: [picture('bafyCover'), picture('bafyBack')],
+    children: [{ name: 'notes', ids: [3], parents: [2], contents: [], container: true }],
+  }
+
+  beforeEach(() => {
+    settings.detailsView = 'icons'
+  })
+
+  afterEach(() => {
+    listing.mockReset()
+    listed({ layers: [1], contents: [], children: [] })
+  })
+
+  it('marks no side of a Spot that has no Contents', async () => {
+    await render(FileView, { props: { path: ['a'], me: null } })
+    await vi.waitFor(() => expect(name()).toBe('a/'))
+    expect(lastCrumb().classList.contains('contents')).toBe(false)
+    expect(facet()).toBeNull()
+  })
+
+  it('shows a leaf’s Contents, & says so on its crumb', async () => {
+    listed({ layers: [1], contents: [picture('bafyHat')], children: [] })
+    await render(FileView, { props: { path: ['a', 'hat'], me: null } })
+    await vi.waitFor(() => expect(name()).toBe('hat'))
+    expect(lastCrumb().classList.contains('contents')).toBe(true)
+    expect(facet()!.tagName).toBe('SPAN')
+    expect(facet()!.title).toBe('Showing the Content of “hat”')
+    expect(document.querySelector('#media img')).not.toBeNull()
+  })
+
+  it('shows what a Spot CONTAINS by default, & offers its Contents', async () => {
+    listed(both)
+    await render(FileView, { props: { path: ['a'], me: null } })
+    await vi.waitFor(() => expect(facet()).not.toBeNull())
+    expect(name()).toBe('a/')
+    expect(facet()!.getAttribute('aria-pressed')).toBe('false')
+    expect(facet()!.textContent).toBe('2')
+    expect(facet()!.title).toBe('Show the 2 Contents of “a”')
+    expect(document.querySelector('nav.details > ul li')).not.toBeNull()
+    expect(document.querySelector('#media')).toBeNull()
+  })
+
+  it('switches between the sides from the crumb', async () => {
+    listed(both)
+    await render(FileView, { props: { path: ['a'], me: null } })
+    await vi.waitFor(() => expect(facet()).not.toBeNull())
+    facet()!.click()
+    await vi.waitFor(() => expect(name()).toBe('a'))
+    expect(lastCrumb().classList.contains('contents')).toBe(true)
+    expect(facet()!.getAttribute('aria-pressed')).toBe('true')
+    await vi.waitFor(() => expect(document.querySelector('[data-screen="C"]')).not.toBeNull())
+    expect(document.querySelector('nav.details > ul')).toBeNull()
+    facet()!.click()
+    await vi.waitFor(() => expect(name()).toBe('a/'))
+    expect(document.querySelector('[data-screen="A"]')).not.toBeNull()
+  })
+
+  it('opens on the Contents when asked', async () => {
+    listed(both)
+    await render(FileView, { props: { path: ['a'], view: { screen: 'contents' }, me: null } })
+    await vi.waitFor(() => expect(name()).toBe('a'))
+    expect(facet()!.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('opens a leaf’s crumb on its best Content (US1)', async () => {
+    listing.mockImplementation((where) => Object.assign(
+      Promise.resolve<Listing>(
+        where!.path.join('/') === 'a/hat'
+        ? { layers: [2], contents: [picture('bafyHat')], children: [] }
+        : { layers: [3], contents: [], children: [] }
+      ),
+      { refresh: vi.fn() },
+    ))
+    await render(FileView, { props: { path: ['a', 'hat', 'x'], me: null } })
+    await vi.waitFor(() => expect(name()).toBe('x/'))
+    crumbs()[2].querySelector('a')!.click()
+    await vi.waitFor(() => expect(name()).toBe('hat'))
+    await vi.waitFor(() => expect(document.querySelector('[data-screen="B"]')).not.toBeNull())
+  })
+
+  it('goes back to what a Spot CONTAINS when climbing the crumbs', async () => {
+    listed(both)
+    await render(FileView, { props: { path: ['a', 'b'], view: { screen: 'contents' }, me: null } })
+    await vi.waitFor(() => expect(name()).toBe('b'))
+    crumbs()[1].querySelector('a')!.click()
+    await vi.waitFor(() => expect(crumbs()).toHaveLength(2))
+    await vi.waitFor(() => expect(name()).toBe('a/'))
+    expect(facet()!.getAttribute('aria-pressed')).toBe('false')
   })
 })

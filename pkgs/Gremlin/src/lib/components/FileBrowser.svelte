@@ -2,6 +2,8 @@
   import { isHttpError } from '@sveltejs/kit'
   import { resolve } from '$app/paths'
   import ChoicesTable from './ChoicesTable.svelte'
+  import ContentView from './ContentView.svelte'
+  import VersionsTable from './VersionsTable.svelte'
   import NoticesDialog from './NoticesDialog.svelte'
   import RenameDialog from './RenameDialog.svelte'
   import SearchResults from './SearchResults.svelte'
@@ -9,41 +11,57 @@
   import {
     listing, type Child, type Content,
   } from '#lib/remotes/listing.remote.js'
-  import { dropGenerator, navigateOnClick, toHTTP } from '#lib'
+  import { versions } from '#lib/remotes/versions.remote.js'
+  import { dropGenerator, menuOn, navigateOnClick, toHTTP, type Placement } from '#lib'
   import settings, { type DetailsView } from '#lib/settings.svelte.js'
   import { sizeOf } from '#lib/size.js'
   import { partsOf } from '#lib/search.js'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
+  import {
+    CONTENTS, SPOTS, queryOf, screenOf, visible, type View,
+  } from '#lib/views.js'
 
   let {
     path = $bindable([]),
     query = $bindable(''),
+    view = $bindable(SPOTS),
     me = null,
     onerror = () => {},
     log = () => {},
    }: {
     path: Array<string>
     query?: string
+    view?: View
     /** The signed-in user’s address. */
     me?: string | null
     onerror?: (msg: string) => void
     log?: (msg: unknown) => void
   } = $props()
 
-  // Files dropped anywhere on a file’s page are its alternatives. A
-  // folder’s page takes them in as Spots named for them.
+  // Files dropped anywhere on a page of Contents are alternatives. A
+  // page of what a Spot CONTAINS takes them in as Spots named for them.
   const { source: dropSource, target: dropTarget } = (
     dropGenerator({
       path: () => path,
       log,
       placement: async () => {
-        const { contents, children } = await listing({ path })
-        return (contents.length > 0 && children.length === 0) ? 'alternative' : 'nest'
+        const here = await listing({ path })
+        return screenOf(here, view).screen === 'A' ? 'nest' : 'alternative'
       },
     })
   )
 
-  function view(next: DetailsView) {
+  /** Where `next` is shown, at this path. */
+  const addressOf = (next: View) => (
+    `${resolve(path.length > 0 ? `${path.join('/')}/` : '')}${queryOf(next)}`
+  )
+
+  /** Whether the Content has a version `cid`, which the listing can’t say. */
+  const hasVersion = async ({ uuid }: Content, cid: string) => (
+    (await versions({ path, content: uuid })).some((version) => version.cid === cid)
+  )
+
+  function layout(next: DetailsView) {
     settings.detailsView = next
     settings.save('detailsView')
   }
@@ -51,35 +69,48 @@
   type Id = Child['ids'][number]
   /** `moved`: the user’s mount behind it, if its link has moved. */
   type Tile = { name: string, id: Id, from: Id, moved?: string }
-  type MenuTarget = { target: Array<string>, tile?: Tile }
+  /**
+   * What an item’s menu acts on: the Spot at `target`, its tile, whether
+   * to offer its Contents, & the Content whose versions it offers.
+   */
+  type MenuTarget = {
+    target: Array<string>
+    tile?: Tile
+    contents?: boolean
+    content?: Content
+  }
 
   let contextMenu = $state<HTMLElement>()
-  let contextPath = $state<Array<string>>([])
-  let contextTile = $state<Tile | null>(null)
+  let context = $state<MenuTarget>({ target: [] })
+  const contextPath = $derived(context.target)
+  const contextTile = $derived(context.tile ?? null)
   let renaming = $state<string | null>(null)
   let resolving = $state<string | null>(null)
-  let pressTimer: ReturnType<typeof setTimeout> | null = null
 
-  function openMenu(evt: MouseEvent, { target, tile }: MenuTarget) {
+  function openMenu(evt: MouseEvent, entry: MenuTarget) {
     evt.preventDefault()
     evt.stopPropagation()
-    contextPath = target
-    contextTile = tile ?? null
+    context = entry
     if(!contextMenu) return
     contextMenu.style.left = `${evt.clientX}px`
     contextMenu.style.top = `${evt.clientY}px`
     contextMenu.showPopover()
   }
 
-  /** iOS Safari never fires `contextmenu`, so long-press by hand. */
-  function pressStart(evt: PointerEvent, entry: MenuTarget) {
-    if(evt.pointerType === 'mouse') return
-    pressTimer = setTimeout(() => openMenu(evt, entry), 600)
+  const menuFor = (entry: MenuTarget) => (evt: MouseEvent) => openMenu(evt, entry)
+
+  function openContents() {
+    contextMenu?.hidePopover()
+    path = context.target
+    view = CONTENTS
   }
 
-  function pressEnd() {
-    if(pressTimer != null) clearTimeout(pressTimer)
-    pressTimer = null
+  function openVersions() {
+    contextMenu?.hidePopover()
+    const { target, content } = context
+    if(!content) return
+    path = target
+    view = { screen: 'versions', content: content.uuid }
   }
 
   /**
@@ -138,19 +169,14 @@
     resolving = contextTile?.moved ?? null
   }
 
-  function viewable(contents: Array<Content>) {
-    return contents.filter(({ type }) => visible(type))
-  }
-
-  function visible(type?: string | null) {
-    return (
-      type?.startsWith('image/')
-      || type?.startsWith('video/')
-    )
+  /** Going to another Spot starts on what it CONTAINS, or its Contents if a leaf. */
+  function enter(next: Array<string>) {
+    path = next
+    view = SPOTS
   }
 
   function tileFor(
-    { name, ids: [id], parents: [from], contents, moved }: Child
+    { name, ids: [id], parents: [from], contents, container, moved }: Child
   ) {
     const best = contents.at(0)
     const type = best?.type as KnownTypes
@@ -160,6 +186,8 @@
     ) : (
       iconFor(type))
     )
+    // Files dropped on a folder go into it, & on a file, onto it (FR-018).
+    const placement: Placement = (container || best == null) ? 'nest' : 'version'
     return {
       name,
       id,
@@ -171,9 +199,12 @@
       alt,
       type,
       moved,
+      placement,
       editable: {
         target: name ? [...path, name] : path,
         tile: { name, id, from, ...(moved ? { moved } : {}) },
+        contents: best != null,
+        ...(best ? { content: best } : {}),
       },
     }
   }
@@ -187,27 +218,59 @@
   }}
 >
   {#if partsOf(query).length > 0}
-    <SearchResults bind:path bind:query/>
+    <SearchResults bind:path={() => path, enter} bind:query/>
   {:else}
-    {@const { contents, children } = await listing({ path })}
-    {@const tiles = children.map(tileFor)}
+    {@const here = await listing({ path })}
+    {@const { contents } = here}
+    {@const tiles = here.children.map(tileFor)}
+    {@const shown = screenOf(here, view)}
     <div class="views" role="group" aria-label="View as">
       <button
         title="Icons"
         aria-pressed={settings.detailsView !== 'table'}
-        onclick={() => view('icons')}
+        onclick={() => layout('icons')}
       >▦</button>
       <button
         title="Table"
         aria-pressed={settings.detailsView === 'table'}
-        onclick={() => view('table')}
+        onclick={() => layout('table')}
       >☰</button>
     </div>
-    {#if settings.detailsView === 'table'}
-      <div class="table">
-        {#if contents.length > 0}
-          <ChoicesTable {path} {contents} {onerror}/>
-        {/if}
+    {#if shown.screen === 'E'}
+      {@const { uuid } = shown.content}
+      <VersionsTable
+        {path}
+        content={shown.content}
+        href={({ cid }) => addressOf({ screen: 'content', content: uuid, version: cid })}
+        open={({ cid }) => view = { screen: 'content', content: uuid, version: cid }}
+        {onerror}
+      />
+    {:else if shown.screen === 'C'}
+      {@render contentsTable(contents, shown.gone)}
+    {:else if shown.screen === 'B' || shown.screen === 'D'}
+      {@const version = shown.screen === 'D' ? shown.version : undefined}
+      {@const back = version ? { screen: 'versions', content: shown.content.uuid } as const : CONTENTS}
+      {@const older = version != null && version !== shown.content.cid}
+      {#if older && !(await hasVersion(shown.content, version))}
+        {@render contentsTable(contents, version)}
+      {:else}
+        <div class="content" data-screen={shown.screen}>
+          {#if older}
+            <p class="older">An older version</p>
+          {/if}
+          <ContentView
+            content={shown.content}
+            {version}
+            name={path.at(-1) ?? ''}
+            href={addressOf(back)}
+            open={() => view = back}
+            menu={menuFor({ target: path, contents: true, content: shown.content })}
+            drag={dropSource}
+          />
+        </div>
+      {/if}
+    {:else if settings.detailsView === 'table'}
+      <div class="table" data-screen="A">
         {#if tiles.length > 0}
           <table class="entries">
             <thead>
@@ -221,12 +284,12 @@
             </thead>
             <tbody>
               {#each tiles as {
-                name, id, from, choices, size, src, alt, type, moved, editable,
+                name, id, from, choices, size, src, alt, type, moved, placement, editable,
               } (name)}
                 {@const { target } = dropGenerator({
                   path: () => [...path, name],
                   log,
-                  placement: () => 'nest',
+                  placement: () => placement,
                 })}
                 <tr
                   class:moved
@@ -236,12 +299,7 @@
                   data-kind="spot"
                   data-id={id}
                   data-from={from}
-                  oncontextmenu={(evt) => {
-                    if(evt.ctrlKey) openMenu(evt, editable)
-                  }}
-                  onpointerdown={(evt) => pressStart(evt, editable)}
-                  onpointerup={pressEnd}
-                  onpointercancel={pressEnd}
+                  {...menuOn(menuFor(editable))}
                 >
                   <td class="icon">
                     {#if src}
@@ -255,7 +313,8 @@
                       href={resolve([...path, name].join('/'))}
                       onclick={navigateOnClick({
                         target: [...path, name],
-                        set: (next) => path = next,
+                        set: enter,
+                        menu: menuFor(editable),
                       })}
                     >{name}</a>{#if moved}<b
                       class="moved-badge"
@@ -271,50 +330,39 @@
         {/if}
       </div>
     {:else}
-      <ul>
+      <ul data-screen="A">
         {#each tiles as {
-          name, type, cid, id, from, choices, src, alt, moved, editable,
+          name, id, from, choices, src, alt, moved, placement, editable,
         } (name)}
           <!-- A file dropped on a file’s tile is its new version. -->
           {@const { target } = dropGenerator({
             path: () => [...path, name],
             log,
-            placement: () => 'nest',
+            placement: () => placement,
           })}
           <li
             class:moved
             use:target
-            oncontextmenu={(evt) => {
-              if(evt.ctrlKey) {
-                openMenu(evt, editable)
-              }
-            }}
-            onpointerdown={(evt) => pressStart(evt, editable)}
-            onpointerup={pressEnd}
-            onpointercancel={pressEnd}
+            {...menuOn(menuFor(editable))}
           >
             <a
               href={resolve([...path, name].join('/'))}
               title={name}
               onclick={navigateOnClick({
                 target: [...path, name],
-                set: (next) => path = next,
+                set: enter,
+                menu: menuFor(editable),
               })}
             >
-              {#if (cid)}
-                <img
-                  src={src!}
-                  {alt}
-                  use:dropSource
-                  data-kind="spot"
-                  data-id={id}
-                  data-from={from}
-                  class:folder={!!type}
-                  draggable="true"
-                />
-              {:else}
-                <aside>{type}</aside>
-              {/if}
+              <img
+                {src}
+                {alt}
+                use:dropSource
+                data-kind="spot"
+                data-id={id}
+                data-from={from}
+                draggable="true"
+              />
               <span class="resource">{name}</span>
               {#if choices > 1}
                 <b class="choices" title="{choices} choices">{choices}</b>
@@ -326,47 +374,35 @@
           </li>
         {/each}
       </ul>
-      {@const available = viewable(contents)}
-      {@const first = available.at(0)}
-      {@const title = path.at(-1) ?? 'file'}
-      {#if first}
-        {@const { cid, type, id, spot } = first}
-        <figure id="media">
-          {#if first.type.startsWith('image/')}
-            <img
-              src={toHTTP({ cid })}
-              alt={path.at(-1) ?? ''}
-              draggable="true"
-              use:dropSource
-              data-kind="content"
-              data-id={id}
-              data-from={spot}
-            />
-          {:else if first.type.startsWith('video/')}
-            <!-- svelte-ignore a11y_media_has_caption -->
-            <video src={toHTTP({ cid })} controls></video>
-          {:else}
-            <object
-              data={toHTTP({ cid })}
-              {type}
-              {title}
-            >
-              <a
-                href={toHTTP({ cid })}
-                rel="external"
-                target="_blank"
-              >View {title}
-              </a>
-            </object>
-          {/if}
-        </figure>
-      {/if}
     {/if}
   {/if}
+  {#snippet contentsTable(contents: Array<Content>, gone?: string)}
+    <div class="table" data-screen="C">
+      {#if gone}
+        <p role="status" class="gone">
+          “{gone}” is no longer here, so these are all the Contents.
+        </p>
+      {/if}
+      <ChoicesTable
+        {path}
+        {contents}
+        href={({ uuid }) => addressOf({ screen: 'content', content: uuid })}
+        open={({ uuid }) => view = { screen: 'content', content: uuid }}
+        menu={(evt, content) => openMenu(evt, { target: path, content })}
+        {onerror}
+      />
+    </div>
+  {/snippet}
   <menu class="context" popover bind:this={contextMenu}>
     <li><button onclick={editInVSCode}>
       Edit /{contextPath.join('/')} in VS Code
     </button></li>
+    {#if context.contents}
+      <li><button onclick={openContents}>Contents</button></li>
+    {/if}
+    {#if context.content}
+      <li><button onclick={openVersions}>Versions</button></li>
+    {/if}
     {#if contextTile && me}
       <li><button onclick={renameTile}>
         Rename “{contextTile.name}”…
@@ -453,13 +489,10 @@
         }
 
         & img {
+          width: calc(var(--zoom, 1) * 15em);
           max-width: 100%;
           height: calc(var(--zoom, 1) * 10em);
           object-fit: contain;
-
-          &.folder {
-            width: calc(var(--zoom, 1) * 15em);
-          }
         }
 
         & span {
@@ -487,20 +520,24 @@
       outline: 1px dashed goldenrod;
     }
 
-    & #media {
-      margin: 0;
+    & > .content {
       display: flex;
+      flex-direction: column;
       justify-content: center;
       align-items: center;
       width: 100%;
+    }
 
-      & img, & video, & object {
-        width: auto;
-        height: auto;
-        max-width: 100%;
-        max-height: 90dvh;
-        object-fit: contain;
-      }
+    & .gone {
+      margin: 0.5em;
+      font-style: italic;
+    }
+
+    & .older {
+      font-size: 0.85em;
+      padding: 0.1em 0.5em;
+      border: 1px dashed currentColor;
+      border-radius: 0.25em;
     }
 
     & .views {

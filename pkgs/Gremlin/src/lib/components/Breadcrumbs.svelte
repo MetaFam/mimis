@@ -1,17 +1,37 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
   import RenameDialog from './RenameDialog.svelte'
-  import { dropGenerator, navigateOnClick } from '#lib'
+  import { listing, type Listing } from '#lib/remotes/listing.remote.js'
+  import { dropGenerator, navigateOnClick, toHTTP } from '#lib'
+  import { iconFor, type KnownTypes } from '#lib/icons.js'
+  import {
+    CONTENTS, SPOTS, screenOf, visible, type View,
+  } from '#lib/views.js'
   import root from '#assets/root.svg'
 
-  let { path = $bindable([]), address = null, onerror = () => {} }: {
+  let {
+    path = $bindable([]),
+    view = $bindable(SPOTS),
+    address = null,
+    onerror = () => {},
+  }: {
     path: string[]
+    view?: View
     address: string | null
     onerror?: (msg: string) => void
   } = $props()
   let selected = $state<number | null>(null)
   /** The crumbs, the root’s & those after it, up to the one renamed. */
   let renaming = $state<Array<string> | null>(null)
+
+  /** A thumbnail of the best Content, if it shows, or its type’s icon. */
+  const iconOf = ({ type, cid }: Listing['contents'][number]) => (
+    visible(type) ? [toHTTP({ cid }), ''] : iconFor(type as KnownTypes)
+  )
+
+  const theContents = (count: number, name: string) => (
+    `${count === 1 ? 'the Content' : `the ${count} Contents`} of “${name}”`
+  )
 </script>
 
 <ol>
@@ -20,8 +40,13 @@
     {@const whole = `${toHere.join('/')}${idx > 0 ? '/' : ''}`}
     {@const { source, target } = dropGenerator({ path: () => toHere })}
     {@const decoded = decodeURI(toHere.at(-1) ?? '¡ℍ𝕖𝕣𝕖!')}
+    {@const last = idx === path.length}
+    {@const here = last ? await listing({ path }) : null}
+    {@const inContents = here != null && screenOf(here, view).screen !== 'A'}
     <li
       class:expanded={selected === idx}
+      class:contents={inContents}
+      aria-current={last ? 'page' : undefined}
       use:target
       use:source
     >
@@ -32,7 +57,13 @@
         href={resolve(whole)}
         title={idx === 0 ? (address ?? '𝙍𝙤𝙤𝙩') : decoded}
         onclick={navigateOnClick(
-          { target: toHere, set: (next) => path = next }
+          {
+            target: toHere,
+            set: (next) => {
+              path = next
+              view = SPOTS
+            },
+          }
         )}
       >
         {#if idx === 0}
@@ -44,9 +75,12 @@
           <span
             draggable="true"
             use:source
-          >{decoded}/</span>
+          >{decoded}{inContents ? '' : '/'}</span>
         {/if}
       </a>
+      {#if here && here.contents.length > 0}
+        {@render facet(here, decoded, inContents)}
+      {/if}
       {#if idx > 0 && address}
         <button
           class="rename"
@@ -65,6 +99,26 @@
     onclose={() => renaming = null}
   />
 {/if}
+
+{#snippet facet({ contents, children }: Listing, name: string, inContents: boolean)}
+  {@const [icon, glyph] = iconOf(contents[0])}
+  {@const count = contents.length}
+  {@const these = theContents(count, name)}
+  {#if children.length === 0}
+    <span class="facet" title="Showing {these}">
+      <img src={icon} alt={glyph}/>{#if count > 1}{count}{/if}
+    </span>
+  {:else}
+    <button
+      class="facet"
+      aria-pressed={inContents}
+      title={inContents ? `Showing ${these}; show what it contains` : `Show ${these}`}
+      onclick={() => view = inContents ? SPOTS : CONTENTS}
+    >
+      <img src={icon} alt={glyph}/>{#if count > 1}{count}{/if}
+    </button>
+  {/if}
+{/snippet}
 
 <style>
   ol {
@@ -96,7 +150,35 @@
       }
     }
 
-    button:not(.rename) {
+    li.contents {
+      outline: 2px solid currentColor;
+      outline-offset: 0.1em;
+      border-radius: 0.25em;
+    }
+
+    .facet {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25ch;
+      margin-inline: 0.5ch 0;
+      padding: 0 0.3em;
+      border: 1px dashed currentColor;
+      border-radius: 0.25em;
+      background: transparent;
+      color: inherit;
+      font-size: 0.8em;
+
+      &[aria-pressed="true"], .contents > & {
+        border-style: solid;
+        background: color-mix(in oklab, currentColor 20%, transparent);
+      }
+
+      img {
+        height: 1.25em;
+      }
+    }
+
+    button:not(.rename, .facet) {
       margin-inline-end: 0.5ch;
       transition: rotate 0.2s ease-in-out;
 

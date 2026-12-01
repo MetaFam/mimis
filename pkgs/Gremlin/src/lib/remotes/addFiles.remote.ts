@@ -13,6 +13,11 @@ const NewSpotsSchema = v.object({
   alternative: v.optional(v.boolean(), false),
   /** Every file goes onto the Spot at `path`, whatever its name. */
   onto: v.optional(v.boolean(), false),
+  /**
+   * The uuid of the Content, held by the Spot at `path`, that each
+   * file is a version of. They go onto that Spot, as with `onto`.
+   */
+  content: v.optional(v.string()),
   files: v.array(v.object({
     cid: v.string(),
     type: v.string(),
@@ -23,7 +28,7 @@ const NewSpotsSchema = v.object({
 
 export const addFiles = command(
   NewSpotsSchema,
-  async ({ path, files, alternative, onto }) => {
+  async ({ path, files, alternative, onto, content }) => {
     const now = new Date().toISOString()
 
     console.debug({ addFiles: { path, files } })
@@ -38,7 +43,7 @@ export const addFiles = command(
       // attaches to the container itself, as every file does `onto` it.
       const subpathFor = (name: string) => {
         const { title, ext } = splitName(name)
-        return (onto || title === ext) ? [] : [title]
+        return (onto || content != null || title === ext) ? [] : [title]
       }
 
       // Resolved one at a time so files sharing a title, like
@@ -84,7 +89,14 @@ export const addFiles = command(
           }
 
           return putRepresentation({
-            source: g(), spot: spotId as Id, type, cid, size, now, alternative,
+            source: g(),
+            spot: spotId as Id,
+            type,
+            cid,
+            size,
+            now,
+            alternative,
+            ...(content == null ? {} : { content }),
           })
         })
       )

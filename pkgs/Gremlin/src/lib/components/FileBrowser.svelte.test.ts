@@ -1,8 +1,14 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-svelte'
 import FileBrowser from './FileBrowser.svelte'
 import type { Listing } from '#lib/remotes/listing.remote.js'
 import settings from '#lib/settings.svelte.js'
+import { ranking } from '#lib/remotes/ranking.remote.js'
+import { addFiles } from '#lib/ipfs.js'
+import type { View } from '#lib/views.js'
+import { versions } from '#lib/remotes/versions.remote.js'
+
+type Listed = (where?: { path: Array<string> }) => Promise<Listing> & { refresh: () => void }
 
 const {
   listing, refresh, searchSpots, deleteSpot, renameSpot, drops,
@@ -11,7 +17,7 @@ const {
   return {
     refresh,
     drops: [] as Array<{ path: () => Array<string>, placement?: () => unknown }>,
-    listing: vi.fn(() => Object.assign(
+    listing: vi.fn<Listed>(() => Object.assign(
       Promise.resolve<Listing>({
         layers: [1],
         contents: [],
@@ -50,6 +56,18 @@ vi.mock('#lib/remotes/ranking.remote.js', () => ({
   place: vi.fn(),
 }))
 vi.mock('#lib/ipfs.js', () => ({ addFiles: vi.fn() }))
+vi.mock('#lib/remotes/versions.remote.js', () => ({
+  versions: vi.fn(() => Promise.resolve([
+    {
+      cid: 'bafyc1', size: 1, createdAt: '2026-11-03T00:00:00.000Z',
+      published: false, current: true, authors: ['0xaaa'],
+    },
+    {
+      cid: 'bafyOld', size: 1, createdAt: '2026-11-01T00:00:00.000Z',
+      published: true, current: false, authors: ['0xaaa'],
+    },
+  ])),
+}))
 // Records each drop target’s options, so their placements can be asked.
 vi.mock('#lib', async (original) => {
   const lib = await original<typeof import('#lib')>()
@@ -102,7 +120,7 @@ describe('FileBrowser', () => {
 
 describe('tiles (FR-015)', () => {
   const content = (cid: string, type: string) => (
-    { id: cid, uuid: cid, cid, type, size: 1, spot: 2 }
+    { id: cid, uuid: cid, cid, type, size: 1, spot: 2, versions: 1 }
   )
   const tileWith = async (contents: Array<ReturnType<typeof content>>) => {
     listing.mockImplementationOnce(() => Object.assign(
@@ -151,10 +169,17 @@ describe('tiles (FR-015)', () => {
     expect(document.querySelector('.alternatives')).toBeNull()
   })
 
-  it('names the best Content’s type when it can’t be shown, & ignores the rest', async () => {
-    const tile = await tileWith([content('bafyText', 'text/plain'), content('bafyPic', 'image/png')])
-    expect(tile.querySelector('aside')!.textContent).toBe('text/plain')
-    expect(tile.querySelector('img')).toBeNull()
+  it('shows the best Content’s icon when it can’t be shown, & ignores the rest', async () => {
+    const tile = await tileWith([content('bafyText', 'text/html'), content('bafyPic', 'image/png')])
+    const img = tile.querySelector('img')!
+    expect(img.getAttribute('alt')).toBe('🌏')
+    expect(img.getAttribute('src')).not.toContain('bafy')
+  })
+
+  it('shows a folder’s icon on a Spot with no Contents, as the table does', async () => {
+    const tile = await tileWith([])
+    expect(tile.querySelector('img')!.getAttribute('alt')).toBe('📁')
+    expect(tile.querySelector('aside')).toBeNull()
   })
 })
 
@@ -292,7 +317,7 @@ describe('the context menu', () => {
 
 describe('the table view (FR-016)', () => {
   const content = (cid: string, type: string, size = 1) => (
-    { id: cid, uuid: cid, cid, type, size, spot: 2 }
+    { id: cid, uuid: cid, cid, type, size, spot: 2, versions: 1 }
   )
   const listed = (listed: Listing) => listing.mockImplementation(() => (
     Object.assign(Promise.resolve(listed), { refresh })
@@ -370,17 +395,19 @@ describe('the table view (FR-016)', () => {
     ))
   })
 
-  it('heads a file’s page with its choices', async () => {
+  it('heads a file’s page with its best Content, in the table layout too (US1)', async () => {
     listed({ layers: [1], contents: [content('bafyHat', 'image/svg+xml')], children: [] })
+    settings.detailsView = 'table'
     await render(FileBrowser, { props: { path: ['a', 'hat'] } })
-    const table = await toTable()
-    await vi.waitFor(() => expect(table.querySelector('.alternatives')).not.toBeNull())
-    expect(table.querySelector('table.entries')).toBeNull()
+    await vi.waitFor(() => expect(document.querySelector('[data-screen="B"]')).not.toBeNull())
+    expect(document.querySelector('[data-screen="B"] img')!.getAttribute('src')).toContain('bafyHat')
+    expect(document.querySelector('.alternatives')).toBeNull()
+    expect(document.querySelector('table.entries')).toBeNull()
   })
 })
 
 describe('where dropped files go (FR-017, FR-018)', () => {
-  const content = { id: 'c', uuid: 'c', cid: 'bafyC', type: 'image/png', size: 1, spot: 2 }
+  const content = { id: 'c', uuid: 'c', cid: 'bafyC', type: 'image/png', size: 1, spot: 2, versions: 1 }
   const placements = async (listed: Listing) => {
     listing.mockImplementation(() => Object.assign(Promise.resolve(listed), { refresh }))
     await render(FileBrowser, { props: { path: ['a'] } })
@@ -422,5 +449,551 @@ describe('where dropped files go (FR-017, FR-018)', () => {
     await vi.waitFor(() => expect(document.querySelector('#media')).not.toBeNull())
     const [page] = drops
     expect(await page.placement?.()).toBe('alternative')
+  })
+})
+
+describe('landing screens (US1)', () => {
+  const picture = (uuid: string) => (
+    { id: uuid, uuid, cid: `bafy${uuid}`, type: 'image/png', size: 1, spot: 2, versions: 1 }
+  )
+  const spot = (name: string, { container = true, contents = [] as Array<ReturnType<typeof picture>> } = {}) => (
+    { name, ids: [name], parents: [1], contents, container }
+  )
+  const tree: Record<string, Listing> = {
+    '': { layers: [1], contents: [], children: [spot('image')] },
+    image: {
+      layers: [2],
+      contents: [],
+      children: [
+        spot('hat', { container: false, contents: [picture('h1'), picture('h2')] }),
+        spot('docs'),
+        spot('empty', { container: false }),
+        spot('mixed', { contents: [picture('m1')] }),
+      ],
+    },
+    'image/hat': { layers: [3], contents: [picture('h1'), picture('h2')], children: [] },
+    'image/docs': { layers: [4], contents: [], children: [spot('notes')] },
+    'image/empty': { layers: [5], contents: [], children: [] },
+    'image/mixed': { layers: [6], contents: [picture('m1')], children: [spot('sub')] },
+  }
+  const screen = () => document.querySelector('[data-screen]')?.getAttribute('data-screen')
+  const open = async (name: string) => {
+    const link = await vi.waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLAnchorElement>('nav.details a')]
+      .find((anchor) => anchor.title === name || anchor.textContent === name)
+      expect(found).toBeDefined()
+      return found!
+    })
+    link.click()
+  }
+
+  beforeEach(() => {
+    listing.mockImplementation((where) => Object.assign(
+      Promise.resolve(tree[where!.path.join('/')]),
+      { refresh },
+    ))
+  })
+
+  afterEach(() => {
+    listing.mockReset()
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({
+        layers: [1],
+        contents: [],
+        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true }],
+      }),
+      { refresh },
+    ))
+    searchSpots.mockReset()
+    searchSpots.mockImplementation(() => new Promise(() => {}))
+  })
+
+  it('opens the root on its Spots, as icons by default', async () => {
+    await render(FileBrowser, { props: { path: [] } })
+    await vi.waitFor(() => expect(screen()).toBe('A'))
+    expect(document.querySelector('ul[data-screen="A"]')).not.toBeNull()
+  })
+
+  it('opens the root on its Spots in the table layout once chosen', async () => {
+    settings.detailsView = 'table'
+    await render(FileBrowser, { props: { path: [] } })
+    await vi.waitFor(() => expect(document.querySelector('.table[data-screen="A"]')).not.toBeNull())
+  })
+
+  it.each([['docs', 'notes'], ['mixed', 'sub']])(
+    'opens %s, which CONTAINS Spots, on its Spots',
+    async (name, inside) => {
+      await render(FileBrowser, { props: { path: ['image'] } })
+      await open(name)
+      await vi.waitFor(() => expect(document.querySelector(`nav.details a[title="${inside}"]`)).not.toBeNull())
+      expect(screen()).toBe('A')
+    },
+  )
+
+  it('opens an empty Spot on its Spots, still nesting what’s dropped', async () => {
+    await render(FileBrowser, { props: { path: ['image'] } })
+    await open('empty')
+    await vi.waitFor(() => expect(document.querySelector('nav.details a[title="hat"]')).toBeNull())
+    expect(screen()).toBe('A')
+    expect(drops[0].path()).toEqual(['image', 'empty'])
+    expect(await drops[0].placement?.()).toBe('nest')
+  })
+
+  it.each(['icons', 'table'] as const)(
+    'opens a leaf on its best Content, in the %s layout',
+    async (layout) => {
+      settings.detailsView = layout
+      await render(FileBrowser, { props: { path: ['image'] } })
+      await open('hat')
+      await vi.waitFor(() => expect(screen()).toBe('B'))
+      expect(document.querySelector('[data-screen="B"] img')!.getAttribute('src')).toContain('bafyh1')
+      expect(document.querySelectorAll('[data-screen="B"] img')).toHaveLength(1)
+    },
+  )
+
+  it('opens a leaf found by searching on its best Content', async () => {
+    searchSpots.mockImplementation(() => Promise.resolve({
+      results: [{ id: 3, names: ['hat'], thumb: null, types: ['image/png'] }],
+      more: false,
+    }) as never)
+    await render(FileBrowser, { props: { path: ['image'], query: 'hat' } })
+    const result = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLAnchorElement>('#search-results a')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    result.click()
+    await vi.waitFor(() => expect(screen()).toBe('B'))
+  })
+
+  it('keeps the table layout for the next Spot opened', async () => {
+    await render(FileBrowser, { props: { path: ['image'] } })
+    await vi.waitFor(() => expect(document.querySelector('.views')).not.toBeNull())
+    document.querySelector<HTMLButtonElement>('.views button[title="Table"]')!.click()
+    await vi.waitFor(() => expect(document.querySelector('.table[data-screen="A"]')).not.toBeNull())
+    await open('docs')
+    await vi.waitFor(() => (
+      expect(document.querySelector('.table[data-screen="A"] table.entries')?.textContent).toContain('notes')
+    ))
+  })
+})
+
+describe('Contents & one Content (US2)', () => {
+  const file = (uuid: string, type = 'image/png', size = 1) => (
+    { id: uuid, uuid, cid: `bafy${uuid}`, type, size, spot: 2, versions: 1 }
+  )
+  const three = [file('c1'), file('c2'), file('c3')]
+  const screen = () => document.querySelector('[data-screen]')?.getAttribute('data-screen')
+  const at = async (contents: Array<ReturnType<typeof file>>, view?: View) => {
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({ layers: [2], contents, children: [] }),
+      { refresh },
+    ))
+    vi.mocked(ranking).mockImplementation((() => Object.assign(
+      Promise.resolve(contents.map((content) => ({ ...content, own: true }))),
+      { refresh: vi.fn() },
+    )) as never)
+    await render(FileBrowser, { props: { path: ['a', 'hat'], ...(view ? { view } : {}) } })
+  }
+  const link = (selector: string) => vi.waitFor(() => {
+    const found = document.querySelector<HTMLAnchorElement>(selector)
+    expect(found).not.toBeNull()
+    return found!
+  })
+  const rows = () => [...document.querySelectorAll('[data-screen="C"] .choices tbody tr')]
+
+  afterEach(() => {
+    listing.mockReset()
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({
+        layers: [1],
+        contents: [],
+        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true }],
+      }),
+      { refresh },
+    ))
+    vi.mocked(ranking).mockImplementation((() => (
+      Object.assign(Promise.resolve([]), { refresh: vi.fn() })
+    )) as never)
+    vi.mocked(addFiles).mockClear()
+  })
+
+  it('goes from the best Content to the Contents, to one, & back (B → C → D → C)', async () => {
+    await at(three)
+    ;(await link('[data-screen="B"] a')).click()
+    await vi.waitFor(() => expect(rows()).toHaveLength(3))
+    expect(screen()).toBe('C')
+    expect(rows().map((row) => row.querySelector('img')!.getAttribute('src')))
+    .toEqual([expect.stringContaining('bafyc1'), expect.stringContaining('bafyc2'), expect.stringContaining('bafyc3')])
+    expect([...document.querySelectorAll('[data-screen="C"] .choices th')].map(({ textContent }) => textContent))
+    .toContain('Versions')
+    rows()[2].querySelector('a')!.click()
+    await vi.waitFor(() => expect(screen()).toBe('D'))
+    expect(document.querySelector('[data-screen="D"] img')!.getAttribute('src')).toContain('bafyc3')
+    ;(await link('[data-screen="D"] a')).click()
+    await vi.waitFor(() => expect(screen()).toBe('C'))
+  })
+
+  it('shows the newest version of the best Content on B (FR-005)', async () => {
+    await at(three)
+    const shown = await vi.waitFor(() => {
+      const found = document.querySelector('[data-screen="B"] img')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(shown.getAttribute('src')).toContain('bafyc1')
+  })
+
+  it('links each step to its address, so it can open in a new tab (FR-019)', async () => {
+    await at(three)
+    expect((await link('[data-screen="B"] a')).getAttribute('href')).toMatch(/\/a\/hat\/\?contents$/)
+    document.querySelector<HTMLAnchorElement>('[data-screen="B"] a')!.click()
+    await vi.waitFor(() => expect(rows()).toHaveLength(3))
+    expect(rows()[2].querySelector('a')!.getAttribute('href')).toMatch(/\/a\/hat\/\?content=c3$/)
+  })
+
+  it('links a video by its caption, leaving its own clicks to its controls', async () => {
+    await at([file('v1', 'video/mp4'), ...three])
+    const video = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLVideoElement>('[data-screen="B"] video')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(video.closest('a')).toBeNull()
+    video.click()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen()).toBe('B')
+    ;(await link('[data-screen="B"] figcaption a')).click()
+    await vi.waitFor(() => expect(screen()).toBe('C'))
+  })
+
+  it('shows what can’t be shown inline by its icon & details, which open the Contents (FR-017)', async () => {
+    await at([file('p1', 'application/pdf', 2048), ...three])
+    const shown = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-screen="B"]')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(shown.textContent).toContain('hat')
+    expect(shown.textContent).toContain('application/pdf')
+    expect(shown.textContent).toContain('2.0 KiB')
+    expect(shown.querySelector('a[rel="external"]')!.getAttribute('href')).toContain('bafyp1')
+    shown.querySelector<HTMLAnchorElement>('a.icon')!.click()
+    await vi.waitFor(() => expect(screen()).toBe('C'))
+  })
+
+  it('shows what can’t be shown inline on D the same way', async () => {
+    await at([...three, file('p1', 'application/pdf')], { screen: 'content', content: 'p1' })
+    const shown = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-screen="D"]')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(shown.textContent).toContain('application/pdf')
+    shown.querySelector<HTMLAnchorElement>('a.icon')!.click()
+    await vi.waitFor(() => expect(screen()).toBe('C'))
+  })
+
+  it.each<[string, View | undefined]>([
+    ['B', undefined],
+    ['C', { screen: 'contents' }],
+    ['D', { screen: 'content', content: 'c2' }],
+  ])('takes files dropped on %s as alternatives (FR-018)', async (expected, view) => {
+    await at(three, view)
+    await vi.waitFor(() => expect(screen()).toBe(expected))
+    expect(await drops[0].placement?.()).toBe('alternative')
+  })
+})
+
+describe('versions (US4)', () => {
+  const file = (uuid: string) => (
+    { id: uuid, uuid, cid: `bafy${uuid}`, type: 'image/png', size: 1, spot: 2, versions: 2 }
+  )
+  const screen = () => document.querySelector('[data-screen]')?.getAttribute('data-screen')
+  const rows = () => [...document.querySelectorAll<HTMLTableRowElement>('[data-screen="E"] tbody tr')]
+  const shown = () => document.querySelector<HTMLImageElement>('[data-screen="D"] img')
+
+  beforeEach(async () => {
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({ layers: [2], contents: [file('c1'), file('c2')], children: [] }),
+      { refresh },
+    ))
+    await render(FileBrowser, {
+      props: { path: ['a', 'hat'], view: { screen: 'versions', content: 'c1' } },
+    })
+    await vi.waitFor(() => expect(rows()).toHaveLength(2))
+  })
+
+  afterEach(() => {
+    listing.mockReset()
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({
+        layers: [1],
+        contents: [],
+        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true }],
+      }),
+      { refresh },
+    ))
+  })
+
+  it('lists a Content’s versions on E', () => {
+    expect(screen()).toBe('E')
+    expect(rows()[1].querySelector('a')!.getAttribute('href')).toMatch(/\/a\/hat\/\?content=c1&version=bafyOld$/)
+  })
+
+  it('shows an older version on D, marked, & goes back to E from it (E → D → E)', async () => {
+    rows()[1].querySelector('a')!.click()
+    await vi.waitFor(() => expect(screen()).toBe('D'))
+    expect(shown()!.getAttribute('src')).toContain('bafyOld')
+    expect(document.querySelector('[data-screen="D"] .older')).not.toBeNull()
+    const back = document.querySelector<HTMLAnchorElement>('[data-screen="D"] a')!
+    expect(back.getAttribute('href')).toMatch(/\/a\/hat\/\?versions=c1$/)
+    back.click()
+    await vi.waitFor(() => expect(rows()).toHaveLength(2))
+    expect(screen()).toBe('E')
+  })
+
+  it('shows the current version on D unmarked, still going back to E', async () => {
+    rows()[0].querySelector('a')!.click()
+    await vi.waitFor(() => expect(screen()).toBe('D'))
+    expect(shown()!.getAttribute('src')).toContain('bafyc1')
+    expect(document.querySelector('[data-screen="D"] .older')).toBeNull()
+    document.querySelector<HTMLAnchorElement>('[data-screen="D"] a')!.click()
+    await vi.waitFor(() => expect(screen()).toBe('E'))
+  })
+
+  it('takes files dropped on E as alternatives (FR-018)', async () => {
+    expect(await drops[0].placement?.()).toBe('alternative')
+  })
+})
+
+describe('the item menu reaches C & E (US3)', () => {
+  const file = (uuid: string) => (
+    { id: uuid, uuid, cid: `bafy${uuid}`, type: 'image/png', size: 1, spot: 2, versions: 1 }
+  )
+  const spot = (name: string, contents: Array<ReturnType<typeof file>>, container = false) => (
+    { name, ids: [name], parents: [1], contents, container }
+  )
+  const tree: Record<string, Listing> = {
+    a: {
+      layers: [1],
+      contents: [],
+      children: [
+        spot('hat', [file('h1'), file('h2')]),
+        spot('mixed', [file('m1')], true),
+        spot('bare', [], true),
+      ],
+    },
+    'a/hat': { layers: [2], contents: [file('h1'), file('h2')], children: [] },
+    'a/mixed': { layers: [3], contents: [file('m1')], children: [spot('sub', [], true)] },
+    'a/bare': { layers: [4], contents: [], children: [] },
+  }
+  const screen = () => document.querySelector('[data-screen]')?.getAttribute('data-screen')
+  const menu = () => document.querySelector<HTMLElement>('menu.context')!
+  const items = () => [...menu().querySelectorAll('button')].map(({ textContent }) => textContent?.trim())
+  const choose = (text: string) => (
+    [...menu().querySelectorAll('button')].find(({ textContent }) => textContent?.trim() === text)!.click()
+  )
+  const found = <T extends Element>(selector: string) => vi.waitFor(() => {
+    const element = document.querySelector<T>(selector)
+    expect(element).not.toBeNull()
+    return element! as T
+  })
+  const ctrlClick = (element: Element) => {
+    element.dispatchEvent(new MouseEvent('click', {
+      ctrlKey: true, button: 0, bubbles: true, cancelable: true, clientX: 5, clientY: 5,
+    }))
+  }
+  const opened = () => vi.waitFor(() => expect(menu().matches(':popover-open')).toBe(true))
+  const at = async (path: Array<string>, view?: View) => {
+    await render(FileBrowser, { props: { path, me: '0xme', ...(view ? { view } : {}) } })
+  }
+
+  beforeEach(() => {
+    listing.mockImplementation((where) => Object.assign(
+      Promise.resolve(tree[where!.path.join('/')]),
+      { refresh },
+    ))
+    vi.mocked(ranking).mockImplementation((({ path }: { path: Array<string> }) => Object.assign(
+      Promise.resolve(tree[path.join('/')].contents.map((content) => ({ ...content, own: true }))),
+      { refresh: vi.fn() },
+    )) as never)
+    vi.mocked(versions).mockClear()
+  })
+
+  afterEach(() => {
+    listing.mockReset()
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({
+        layers: [1],
+        contents: [],
+        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true }],
+      }),
+      { refresh },
+    ))
+    vi.mocked(ranking).mockImplementation((() => (
+      Object.assign(Promise.resolve([]), { refresh: vi.fn() })
+    )) as never)
+  })
+
+  it('offers a tile’s Contents & Versions on Ctrl+click, beside its other entries', async () => {
+    await at(['a'])
+    ctrlClick(await found('nav.details li a[title="mixed"]'))
+    await opened()
+    expect(items()).toEqual([
+      'Edit /a/mixed in VS Code', 'Contents', 'Versions', 'Rename “mixed”…', 'Delete “mixed”',
+    ])
+    expect(screen()).toBe('A')
+  })
+
+  it('opens a tile’s Contents, even of a Spot with children (A → C)', async () => {
+    await at(['a'])
+    ctrlClick(await found('nav.details li a[title="mixed"]'))
+    await opened()
+    choose('Contents')
+    await vi.waitFor(() => expect(screen()).toBe('C'))
+    expect(listing).toHaveBeenCalledWith({ path: ['a', 'mixed'] })
+    expect(menu().matches(':popover-open')).toBe(false)
+  })
+
+  it('opens the versions of a tile’s best Content (A → E)', async () => {
+    await at(['a'])
+    ctrlClick(await found('nav.details li a[title="hat"]'))
+    await opened()
+    choose('Versions')
+    await vi.waitFor(() => expect(screen()).toBe('E'))
+    expect(versions).toHaveBeenCalledWith({ path: ['a', 'hat'], content: 'h1' })
+  })
+
+  it('offers the same from a row of the table layout', async () => {
+    settings.detailsView = 'table'
+    await at(['a'])
+    const row = await vi.waitFor(() => {
+      const link = [...document.querySelectorAll('table.entries a')].find(({ textContent }) => textContent === 'hat')
+      expect(link).toBeDefined()
+      return link!
+    })
+    ctrlClick(row)
+    await opened()
+    expect(items()).toContain('Contents')
+    expect(items()).toContain('Versions')
+  })
+
+  it('offers neither for a Spot with no Contents', async () => {
+    await at(['a'])
+    ctrlClick(await found('nav.details li a[title="bare"]'))
+    await opened()
+    expect(items()).not.toContain('Contents')
+    expect(items()).not.toContain('Versions')
+  })
+
+  it('opens a Contents row’s versions (C → E)', async () => {
+    await at(['a', 'hat'], { screen: 'contents' })
+    const rows = await vi.waitFor(() => {
+      const all = document.querySelectorAll('[data-screen="C"] .choices tbody tr')
+      expect(all).toHaveLength(2)
+      return all
+    })
+    ctrlClick(rows[1].querySelector('a')!)
+    await opened()
+    expect(items()).toContain('Versions')
+    choose('Versions')
+    await vi.waitFor(() => expect(screen()).toBe('E'))
+    expect(versions).toHaveBeenCalledWith({ path: ['a', 'hat'], content: 'h2' })
+  })
+
+  it('opens a Contents row’s menu on a Ctrl+contextmenu too, as macOS sends', async () => {
+    await at(['a', 'hat'], { screen: 'contents' })
+    const row = await found('[data-screen="C"] .choices tbody tr')
+    row.dispatchEvent(new MouseEvent('contextmenu', {
+      ctrlKey: true, bubbles: true, cancelable: true, clientX: 5, clientY: 5,
+    }))
+    await opened()
+    expect(items()).toContain('Versions')
+  })
+
+  it.each<[string, View | undefined, string]>([
+    ['B', undefined, 'h1'],
+    ['D', { screen: 'content', content: 'h2' }, 'h2'],
+  ])('offers the shown Content’s Versions & the Contents on %s', async (expected, view, uuid) => {
+    await at(['a', 'hat'], view)
+    ctrlClick(await found(`[data-screen="${expected}"] a`))
+    await opened()
+    expect(items()).toEqual(['Edit /a/hat in VS Code', 'Contents', 'Versions'])
+    choose('Versions')
+    await vi.waitFor(() => expect(screen()).toBe('E'))
+    expect(versions).toHaveBeenCalledWith({ path: ['a', 'hat'], content: uuid })
+  })
+
+  it('opens the Contents from B’s menu (B → C)', async () => {
+    await at(['a', 'hat'])
+    ctrlClick(await found('[data-screen="B"] a'))
+    await opened()
+    choose('Contents')
+    await vi.waitFor(() => expect(screen()).toBe('C'))
+  })
+
+  it('opens the same menu on a long press', async () => {
+    await at(['a'])
+    const tile = await found('nav.details li:has(a[title="hat"])')
+    tile.dispatchEvent(new PointerEvent('pointerdown', {
+      pointerType: 'touch', bubbles: true, cancelable: true, clientX: 5, clientY: 5,
+    }))
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    await opened()
+    expect(items()).toContain('Versions')
+  })
+
+  it('reaches an alternative in 3 actions, & an old version of it in 5 (SC-002)', async () => {
+    await at(['a'])
+    let actions = 0
+    const act = async (step: () => void | Promise<void>) => {
+      actions++
+      await step()
+    }
+    await act(async () => (await found<HTMLAnchorElement>('nav.details li a[title="hat"]')).click())
+    await act(async () => (await found<HTMLAnchorElement>('[data-screen="B"] a')).click())
+    const row = async () => {
+      const rows = await vi.waitFor(() => {
+        const all = document.querySelectorAll('[data-screen="C"] .choices tbody tr')
+        expect(all).toHaveLength(2)
+        return all
+      })
+      return rows[1].querySelector<HTMLAnchorElement>('a')!
+    }
+    await act(async () => (await row()).click())
+    await vi.waitFor(() => expect(screen()).toBe('D'))
+    expect(document.querySelector('[data-screen="D"] img')!.getAttribute('src')).toContain('bafyh2')
+    expect(actions).toBe(3)
+
+    actions = 0
+    document.body.innerHTML = ''
+    await at(['a'])
+    await act(async () => (await found<HTMLAnchorElement>('nav.details li a[title="hat"]')).click())
+    await act(async () => (await found<HTMLAnchorElement>('[data-screen="B"] a')).click())
+    await act(async () => {
+      ctrlClick(await row())
+      await opened()
+    })
+    await act(() => choose('Versions'))
+    await act(async () => (await found<HTMLAnchorElement>('[data-screen="E"] tbody tr:last-child a')).click())
+    await vi.waitFor(() => expect(document.querySelector('[data-screen="D"] .older')).not.toBeNull())
+    expect(actions).toBe(5)
+  })
+
+  it('leaves a ⌘ click to the browser (FR-019)', async () => {
+    await at(['a'])
+    const link = await found('nav.details li a[title="hat"]')
+    let prevented: boolean | null = null
+    const watch = (evt: Event) => {
+      prevented = evt.defaultPrevented
+      evt.preventDefault()
+    }
+    window.addEventListener('click', watch)
+    link.dispatchEvent(new MouseEvent('click', { metaKey: true, button: 0, bubbles: true, cancelable: true }))
+    window.removeEventListener('click', watch)
+    expect(prevented).toBe(false)
+    expect(menu().matches(':popover-open')).toBe(false)
+    expect(screen()).toBe('A')
   })
 })

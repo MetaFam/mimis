@@ -93,7 +93,7 @@ describe('PublishDialog', () => {
   it('lists staged & unstaged Spots by path, with a summary', async () => {
     await open()
     await vi.waitFor(() => expect(rows('Staged')).toEqual(['/ new']))
-    expect(rows('Unstaged')).toEqual(['icon/', 'hat/ +2 −1'])
+    expect(rows('Unstaged')).toEqual(['▼ icon/', 'hat/ +2 −1'])
     const [staged] = document.querySelectorAll<HTMLInputElement>('section[aria-label="Staged"] li input[type="checkbox"]')
     const [unstaged] = document.querySelectorAll<HTMLInputElement>('section[aria-label="Unstaged"] li input[type="checkbox"]')
     expect(staged.checked).toBe(true)
@@ -221,7 +221,7 @@ describe('PublishDialog, publishing part of the changes', () => {
     document.querySelector<HTMLInputElement>('section[aria-label="Staged"] li input')!.click()
     await vi.waitFor(() => expect(rows('Staged')).toEqual([]))
     expect(stage).toHaveBeenCalledWith({ ids: [1], staged: false })
-    expect(rows('Unstaged')).toEqual(['/ new', 'icon/', 'hat/ +2 −1'])
+    expect(rows('Unstaged')).toEqual(['▼ / new', '▼ icon/', 'hat/ +2 −1'])
   })
 
   it('labels what was included by why, before asking the wallet', async () => {
@@ -262,7 +262,7 @@ describe('PublishDialog, reopened', () => {
       .map((row) => row.textContent?.replace(/\s+/g, ' ').trim())
     )
     await open()
-    await vi.waitFor(() => expect(listed()).toEqual(['/ new', 'icon/', 'hat/ +2 −1']))
+    await vi.waitFor(() => expect(listed()).toEqual(['/ new', '▼ icon/', 'hat/ +2 −1']))
     const dialog = document.querySelector<HTMLDialogElement>('dialog#publish')!
     dialog.close()
     cache.lists = {
@@ -270,7 +270,7 @@ describe('PublishDialog, reopened', () => {
       unstaged: [...lists.unstaged, spot(3, ['icon', 'cap'], { isNew: true })],
     }
     dialog.showModal()
-    await vi.waitFor(() => expect(listed()).toEqual(['/ new', 'icon/', 'hat/ +2 −1', 'cap/ new']))
+    await vi.waitFor(() => expect(listed()).toEqual(['/ new', '▼ icon/', 'hat/ +2 −1', 'cap/ new']))
   })
 })
 
@@ -317,12 +317,12 @@ describe('PublishDialog, nesting by path (US1)', () => {
   it('nests rows under their parents, named by their own names (US1-1)', async () => {
     await showing([], [spot(2, ['icon']), spot(3, ['icon', 'hat']), spot(4, ['icon', 'cap'])])
     await vi.waitFor(() => expect(rows('Unstaged')).toHaveLength(3))
-    expect(tree(listOf('Unstaged'))).toEqual([['icon/ +1 −0', ['hat/ +1 −0', 'cap/ +1 −0']]])
+    expect(tree(listOf('Unstaged'))).toEqual([['▼ icon/ +1 −0', ['hat/ +1 −0', 'cap/ +1 −0']]])
   })
 
   it('shows parents that aren’t pending as context, without a checkbox (US1-2)', async () => {
     await showing([], [spot(5, ['icon', 'hat', 'top'], { isNew: true })])
-    await vi.waitFor(() => expect(rows('Unstaged')).toEqual(['icon/', 'hat/', 'top/ new']))
+    await vi.waitFor(() => expect(rows('Unstaged')).toEqual(['▼ icon/', '▼ hat/', 'top/ new']))
     const lines = [...section('Unstaged').querySelectorAll('li > .row')]
     expect(lines.map((line) => line.querySelector('input') != null)).toEqual([false, false, true])
     expect(lines.map((line) => line.querySelector('.context') != null)).toEqual([true, true, false])
@@ -332,7 +332,7 @@ describe('PublishDialog, nesting by path (US1)', () => {
     await showing([spot(2, ['icon'], { staged: true })], [spot(3, ['icon', 'hat'])])
     await vi.waitFor(() => expect(rows('Staged')).toEqual(['icon/ +1 −0']))
     expect(section('Staged').querySelector<HTMLInputElement>('li input')!.checked).toBe(true)
-    expect(tree(listOf('Unstaged'))).toEqual([['icon/', ['hat/ +1 −0']]])
+    expect(tree(listOf('Unstaged'))).toEqual([['▼ icon/', ['hat/ +1 −0']]])
   })
 
   it('stages only the Spot whose checkbox is clicked (US1-4, FR-004)', async () => {
@@ -346,7 +346,7 @@ describe('PublishDialog, nesting by path (US1)', () => {
   it('heads a section with the root, labelled “/” (US1-5)', async () => {
     await showing([spot(1, [], { staged: true, isNew: true }), spot(2, ['docs'], { staged: true })], [])
     await vi.waitFor(() => expect(rows('Staged')).toHaveLength(2))
-    expect(tree(listOf('Staged'))).toEqual([['/ new', ['docs/ +1 −0']]])
+    expect(tree(listOf('Staged'))).toEqual([['▼ / new', ['docs/ +1 −0']]])
   })
 
   it('keeps siblings in the order they came (US1-6)', async () => {
@@ -359,9 +359,12 @@ describe('PublishDialog, folding (US2)', () => {
   const showing = (staged: Array<ReturnType<typeof spot>>, unstaged: Array<ReturnType<typeof spot>>) => {
     pending.mockImplementation(() => Object.assign(Promise.resolve({ staged, unstaged }), { refresh: vi.fn() }))
   }
+  /** The row named `label`, by its name alone, not its fold’s arrow. */
   const rowOf = (section: string, label: string) => (
     [...document.querySelectorAll(`section[aria-label="${section}"] li`)]
-    .find((li) => li.querySelector(':scope > .row')!.textContent!.trim().startsWith(label))!
+    .find((li) => (
+      li.querySelector(':scope > .row > :is(label, .context)')!.textContent!.trim() === label
+    ))!
   )
   const foldOf = (section: string, label: string) => (
     rowOf(section, label).querySelector<HTMLButtonElement>(':scope > .row button.fold')
@@ -377,7 +380,7 @@ describe('PublishDialog, folding (US2)', () => {
     await vi.waitFor(() => expect(foldOf('Unstaged', 'import/')).not.toBeNull())
     foldOf('Unstaged', 'import/')!.click()
     await vi.waitFor(() => expect(nestedOf('Unstaged', 'import/')).toBeNull())
-    expect(rows('Unstaged')).toEqual(['import/ (3) +1 −0'])
+    expect(rows('Unstaged')).toEqual(['▶ import/ (3) +1 −0'])
   })
 
   it('unfolds it as it was, nested folds & all (US2-2)', async () => {
@@ -389,7 +392,7 @@ describe('PublishDialog, folding (US2)', () => {
     await vi.waitFor(() => expect(nestedOf('Unstaged', 'import/')).toBeNull())
     foldOf('Unstaged', 'import/')!.click()
     await vi.waitFor(() => expect(nestedOf('Unstaged', 'import/')).not.toBeNull())
-    expect(rows('Unstaged')).toEqual(['import/ +1 −0', 'a/ +1 −0', 'b/ (1)', 'd/ +1 −0'])
+    expect(rows('Unstaged')).toEqual(['▼ import/ +1 −0', 'a/ +1 −0', '▶ b/ (1)', 'd/ +1 −0'])
   })
 
   it('offers no fold on a row with nothing in it (US2-3, FR-006)', async () => {
@@ -465,7 +468,7 @@ describe('PublishDialog, large imports (US3)', () => {
   it('opens a row with more than 50 inside folded (US3-1, FR-009)', async () => {
     showing([], under(51))
     await open()
-    await vi.waitFor(() => expect(top()).toBe('import/ (51) +1 −0'))
+    await vi.waitFor(() => expect(top()).toBe('▶ import/ (51) +1 −0'))
     expect(rows('Unstaged')).toHaveLength(1)
   })
 
@@ -473,13 +476,13 @@ describe('PublishDialog, large imports (US3)', () => {
     showing([], under(50))
     await open()
     await vi.waitFor(() => expect(rows('Unstaged')).toHaveLength(51))
-    expect(top()).toBe('import/ +1 −0')
+    expect(top()).toBe('▼ import/ +1 −0')
   })
 
   it('keeps a row unfolded by hand unfolded through a restage (US3-3)', async () => {
     showing([], [...under(51), spot(9, ['docs'])])
     await open()
-    await vi.waitFor(() => expect(top()).toBe('import/ (51) +1 −0'))
+    await vi.waitFor(() => expect(top()).toBe('▶ import/ (51) +1 −0'))
     document.querySelector<HTMLButtonElement>('section[aria-label="Unstaged"] button.fold')!.click()
     await vi.waitFor(() => expect(rows('Unstaged')).toHaveLength(53))
     showing([spot(9, ['docs'], { staged: true })], under(51))
@@ -494,7 +497,7 @@ describe('PublishDialog, large imports (US3)', () => {
     showing([], under(10_000))
     const start = performance.now()
     await open()
-    await vi.waitFor(() => expect(top()).toBe('import/ (10000) +1 −0'))
+    await vi.waitFor(() => expect(top()).toBe('▶ import/ (10000) +1 −0'))
     expect(performance.now() - start).toBeLessThan(2000)
     expect(document.querySelectorAll('section[aria-label="Unstaged"] li').length).toBeLessThan(5)
   })

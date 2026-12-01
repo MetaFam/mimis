@@ -3,12 +3,13 @@ import { render } from 'vitest-browser-svelte'
 import { userEvent } from 'vitest/browser'
 import { flushSync } from 'svelte'
 import { error } from '@sveltejs/kit'
+import type { Listing } from '#lib/remotes/listing.remote.js'
 
 const { listing, searchSpots, receiveUpdate, moved } = vi.hoisted(() => ({
   moved: { count: 0 },
   receiveUpdate: vi.fn(),
   listing: vi.fn(() => Object.assign(
-    Promise.resolve({ layers: [1], contents: [], children: [] }),
+    Promise.resolve<Listing>({ layers: [1], contents: [], children: [] }),
     { refresh: vi.fn() },
   )),
   searchSpots: vi.fn(() => Promise.resolve({
@@ -38,6 +39,16 @@ vi.mock('#lib/remotes/resolveMount.remote.js', () => ({
 vi.mock('#lib/components/PublishDialog.svelte', () => import('./PublishDialog.stub.svelte'))
 vi.mock('#lib/janus2CSV.js', () => ({ graphToCSV: vi.fn() }))
 vi.mock('#lib/ipfs.js', () => ({ addFiles: vi.fn(), kuboUpload: vi.fn() }))
+vi.mock('#lib/remotes/ranking.remote.js', () => ({
+  ranking: vi.fn(() => Object.assign(Promise.reject(new Error('Unranked.')), { refresh: vi.fn() })),
+  place: vi.fn(),
+}))
+vi.mock('#lib/remotes/versions.remote.js', () => ({
+  versions: vi.fn(() => Promise.resolve([
+    { cid: 'bafyh2', size: 1, createdAt: '2026-11-02T00:00:00.000Z', published: false, current: true, authors: ['0xa'] },
+    { cid: 'bafyOld', size: 1, createdAt: '2026-11-01T00:00:00.000Z', published: true, current: false, authors: ['0xa'] },
+  ])),
+}))
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), afterNavigate: vi.fn() }))
 vi.mock('$app/state', () => ({
   page: { params: { path: 'a' }, url: new URL('http://localhost/a/') },
@@ -245,5 +256,143 @@ describe('moved links (FR-022)', () => {
     await vi.waitFor(() => (
       expect(document.querySelectorAll('dialog[open] li.notice')).toHaveLength(2)
     ))
+  })
+})
+
+describe('the side of a Spot in the address', () => {
+  it('asks for the Contents in the query', async () => {
+    const { goto } = await import('$app/navigation')
+    vi.mocked(goto).mockClear()
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve({
+        layers: [1],
+        contents: [{ id: 'c', uuid: 'c', cid: 'bafyC', type: 'image/png', size: 1, spot: 2, versions: 1 }],
+        children: [{ name: 'b', ids: [3], parents: [2], contents: [], container: true }],
+      }),
+      { refresh: vi.fn() },
+    ))
+    document.body.innerHTML = ''
+    await render(Page)
+    const facet = () => panes()[0].querySelector<HTMLButtonElement>('#crumbs button.facet')
+    await vi.waitFor(() => expect(facet()).not.toBeNull())
+    facet()!.click()
+    await vi.waitFor(() => expect(goto).toHaveBeenLastCalledWith('/a/?contents', { reset: false }))
+    listing.mockReset()
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve({ layers: [1], contents: [], children: [] }),
+      { refresh: vi.fn() },
+    ))
+  })
+})
+
+describe('addresses (US5)', () => {
+  const file = (uuid: string) => (
+    { id: uuid, uuid, cid: `bafy${uuid}`, type: 'image/png', size: 1, spot: 2, versions: 2 }
+  )
+  const screenIn = (pane = 0) => (
+    panes()[pane]?.querySelector('[data-screen]')?.getAttribute('data-screen')
+  )
+  const at = async (address: string) => {
+    const { page } = await import('$app/state')
+    const url = new URL(address, 'http://localhost')
+    Object.assign(page, { url, params: { path: url.pathname.slice(1) } })
+    document.body.innerHTML = ''
+    await render(Page)
+  }
+
+  beforeEach(() => {
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({ layers: [2], contents: [file('h1'), file('h2')], children: [] }),
+      { refresh: vi.fn() },
+    ))
+  })
+
+  afterEach(async () => {
+    const { page } = await import('$app/state')
+    Object.assign(page, { url: new URL('http://localhost/a/'), params: { path: 'a' } })
+    listing.mockReset()
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({ layers: [1], contents: [], children: [] }),
+      { refresh: vi.fn() },
+    ))
+  })
+
+  it.each([
+    ['/a/hat/', 'B'],
+    ['/a/hat/?contents', 'C'],
+    ['/a/hat/?content=h2', 'D'],
+    ['/a/hat/?content=h2&version=bafyOld', 'D'],
+    ['/a/hat/?versions=h1', 'E'],
+  ])('opens %s on %s (SC-004)', async (address, expected) => {
+    await at(address)
+    await vi.waitFor(() => expect(screenIn()).toBe(expected))
+  })
+
+  it('marks an older version asked for by its address', async () => {
+    await at('/a/hat/?content=h2&version=bafyOld')
+    await vi.waitFor(() => expect(panes()[0].querySelector('[data-screen="D"] .older')).not.toBeNull())
+    expect(panes()[0].querySelector('[data-screen="D"] img')!.getAttribute('src')).toContain('bafyOld')
+  })
+
+  it('makes each screen change its own history entry', async () => {
+    const { goto } = await import('$app/navigation')
+    await at('/a/hat/')
+    vi.mocked(goto).mockClear()
+    const link = await vi.waitFor(() => {
+      const found = panes()[0].querySelector<HTMLAnchorElement>('[data-screen="B"] a')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    link.click()
+    await vi.waitFor(() => expect(goto).toHaveBeenLastCalledWith('/a/hat/?contents', { reset: false }))
+    const row = await vi.waitFor(() => {
+      const found = panes()[0].querySelectorAll<HTMLAnchorElement>('[data-screen="C"] .choices tbody tr a')
+      expect(found.length).toBeGreaterThan(0)
+      return found
+    })
+    row[row.length - 1].click()
+    await vi.waitFor(() => expect(goto).toHaveBeenLastCalledWith('/a/hat/?content=h2', { reset: false }))
+    for(const [, options] of vi.mocked(goto).mock.calls) {
+      expect(options).not.toHaveProperty('replaceState')
+    }
+  })
+
+  it('restores each screen going back & forward', async () => {
+    const { afterNavigate } = await import('$app/navigation')
+    vi.mocked(afterNavigate).mockClear()
+    await at('/a/hat/?content=h2')
+    await vi.waitFor(() => expect(screenIn()).toBe('D'))
+    const [[navigated]] = vi.mocked(afterNavigate).mock.calls
+    const to = (address: string) => (
+      navigated({ to: { url: new URL(address, 'http://localhost') } } as never)
+    )
+    to('/a/hat/?contents')
+    await vi.waitFor(() => expect(screenIn()).toBe('C'))
+    to('/a/hat/')
+    await vi.waitFor(() => expect(screenIn()).toBe('B'))
+    to('/a/hat/?content=h2')
+    await vi.waitFor(() => expect(screenIn()).toBe('D'))
+  })
+
+  it.each([
+    ['a Content that’s gone', '/a/hat/?content=gone', 'gone'],
+    ['a version the Content doesn’t have', '/a/hat/?content=h2&version=bafyNope', 'bafyNope'],
+  ])('falls back to the Contents, saying so, for %s (FR-016)', async (_, address, named) => {
+    await at(address)
+    await vi.waitFor(() => expect(screenIn()).toBe('C'))
+    expect(panes()[0].querySelector('[role="status"]')!.textContent).toContain(named)
+  })
+
+  it('moves the second pane’s screen without touching the first’s, or the address', async () => {
+    const { goto } = await import('$app/navigation')
+    await at('/a/hat/')
+    await vi.waitFor(() => expect(screenIn()).toBe('B'))
+    toggleDualPanes()
+    await vi.waitFor(() => expect(screenIn(1)).toBe('B'))
+    vi.mocked(goto).mockClear()
+    panes()[1].querySelector<HTMLAnchorElement>('[data-screen="B"] a')!.click()
+    await vi.waitFor(() => expect(screenIn(1)).toBe('C'))
+    expect(screenIn()).toBe('B')
+    expect(goto).not.toHaveBeenCalled()
   })
 })

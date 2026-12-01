@@ -50,11 +50,13 @@ export async function kuboUpload(
 }
 
 export async function addFiles(
-  { files, path, alternative = false, onto = false }: {
+  { files, path, alternative = false, onto = false, content }: {
   files: Array<File>,
   path: Array<string>,
   alternative?: boolean,
   onto?: boolean,
+  /** The uuid of the Content at `path` the files are versions of. */
+  content?: string,
 }) {
   const cids = await kuboUpload({ files }) as Array<Spot>
   const entries = cids.map((entry, idx) => {
@@ -63,5 +65,11 @@ export async function addFiles(
     return { ...entry, name, size }
   })
   if(settings.debugging) console.debug({ entries, path } )
-  return await filesToSpot({ path, files: entries, alternative, onto })
+  return await filesToSpot({
+    path,
+    files: entries,
+    alternative,
+    onto,
+    ...(content == null ? {} : { content }),
+  })
 }

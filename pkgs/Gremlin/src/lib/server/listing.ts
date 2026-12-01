@@ -16,6 +16,8 @@ export interface Content {
   /** Its current Blob’s, or its target’s, if it’s a proxy. */
   cid: string
   size: number
+  /** How many Blobs it, or its target, has been. */
+  versions: number
   /** The Spot, the cursor or one of its mounted layers, holding it. */
   spot: Id
   /** The Content it’s ranked after in `spot`. */
@@ -109,10 +111,15 @@ const MAX_PROXIES = 10
  * A Content’s current Blob, or, for a proxy, its target’s: of the Blobs
  * no other names as `previous`, the one with the greatest `IS` uuid.
  */
-export const currentBlob = () => (
+/** A Content & every Content it mounts, as a proxy, in turn. */
+export const withTargets = () => (
   __.emit()
   .repeat(__.out('MOUNT').hasLabel('Content').simplePath())
   .times(MAX_PROXIES)
+)
+
+export const currentBlob = () => (
+  withTargets()
   .outE('IS')
   .where(__.inV().hasLabel('Blob').not(__.inE('PREVIOUS')))
   .order().by('uuid', Order.desc)
@@ -127,12 +134,13 @@ export const contentsOf = () => (
   .inV()
   .hasLabel('Content')
   .has('type')
-  .project('id', 'uuid', 'type', 'after', 'mounts', 'blob')
+  .project('id', 'uuid', 'type', 'after', 'mounts', 'versions', 'blob')
   .by(__.id())
   .by('uuid')
   .by('type')
   .by(__.select('holding').values('after').fold())
   .by(__.out('MOUNT').id().fold())
+  .by(withTargets().outE('IS').count())
   .by(
     currentBlob()
     .project('cid', 'size')
@@ -157,6 +165,7 @@ export function rankedContents(rows: Array<Map<string, unknown>>, spot: Id) {
       id: row.get('id') as Id,
       uuid: row.get('uuid') as string,
       type: row.get('type') as string,
+      versions: Number(row.get('versions')),
       ...(after == null ? {} : { after }),
       ...(mounts == null ? {} : { mounts }),
       spot,

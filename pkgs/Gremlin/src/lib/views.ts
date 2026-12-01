@@ -1,0 +1,79 @@
+import type { Content, Listing } from '#lib/remotes/listing.remote.js'
+
+/** What a pane was asked to show at its path. */
+export type View = (
+  | { screen: 'spots' }
+  | { screen: 'contents' }
+  | { screen: 'content', content: string, version?: string }
+  | { screen: 'versions', content: string }
+)
+
+/** What a pane shows, once its listing is known. */
+export type Screen = (
+  | { screen: 'A' }
+  | { screen: 'B', content: Content }
+  | { screen: 'C', gone?: string }
+  | { screen: 'D', content: Content, version?: string }
+  | { screen: 'E', content: Content }
+)
+
+export const SPOTS: View = Object.freeze({ screen: 'spots' })
+export const CONTENTS: View = Object.freeze({ screen: 'contents' })
+
+export function viewOf(params: Pick<URLSearchParams, 'get' | 'has'>): View {
+  const versions = params.get('versions')
+  if(versions) return { screen: 'versions', content: versions }
+  const content = params.get('content')
+  if(content) {
+    const version = params.get('version')
+    return { screen: 'content', content, ...(version ? { version } : {}) }
+  }
+  if(params.has('contents')) return { screen: 'contents' }
+  return SPOTS
+}
+
+export function queryOf(view: View) {
+  switch(view.screen) {
+    case 'spots': return ''
+    case 'contents': return '?contents'
+    case 'versions': return `?${new URLSearchParams({ versions: view.content })}`
+    case 'content': {
+      const { content, version } = view
+      return `?${new URLSearchParams({ content, ...(version ? { version } : {}) })}`
+    }
+  }
+}
+
+/**
+ * A Spot that CONTAINS others, or holds nothing, shows them (A); one
+ * holding only Contents shows its best (B). A Content the listing
+ * doesn’t hold falls back to the Contents (C).
+ */
+export function screenOf(
+  { contents, children }: Pick<Listing, 'contents' | 'children'>,
+  view: View,
+): Screen {
+  switch(view.screen) {
+    case 'spots': return (
+      (children.length === 0 && contents.length > 0)
+      ? { screen: 'B', content: contents[0] }
+      : { screen: 'A' }
+    )
+    case 'contents': return { screen: 'C' }
+    case 'content':
+    case 'versions': {
+      const content = contents.find(({ uuid }) => uuid === view.content)
+      if(!content) return { screen: 'C', gone: view.content }
+      if(view.screen === 'versions') return { screen: 'E', content }
+      return { screen: 'D', content, ...(view.version ? { version: view.version } : {}) }
+    }
+  }
+}
+
+/** Whether a Content of this type displays in the page as itself. */
+export function visible(type?: string | null) {
+  return Boolean(
+    type?.startsWith('image/')
+    || type?.startsWith('video/')
+  )
+}

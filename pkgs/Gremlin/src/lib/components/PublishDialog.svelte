@@ -161,7 +161,9 @@
             section={id}
             folded={folded(id)}
             ontoggle={toggle(id)}
-            onstage={(spot) => restage({ ids: [spot.id], staged: !spot.staged })}
+            onstage={(spot) => restage(
+              { ids: [spot.id], staged: !spot.staged }
+            )}
           />
         </section>
       {/each}
