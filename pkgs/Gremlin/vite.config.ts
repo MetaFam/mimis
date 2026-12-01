@@ -4,9 +4,12 @@ import { playwright } from '@vitest/browser-playwright'
 // import adapter from '@sveltejs/adapter-node'
 import adapter from '@sveltejs/adapter-vercel'
 import { sveltekit } from '@sveltejs/kit/vite'
+import { svelteDevtools } from '@sveltejs/vite-devtools-svelte'
 
 export default defineConfig({
+  devtools: { apply: 'serve' },
 	plugins: [
+		svelteDevtools(),
 		sveltekit({
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
@@ -15,7 +18,7 @@ export default defineConfig({
 			},
 			adapter: adapter(),
 			experimental: { remoteFunctions: true }
-		})
+		}),
 	],
 	test: {
 		expect: { requireAssertions: true },
