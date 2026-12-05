@@ -82,8 +82,10 @@ export const precedence = () => (
 )
 
 export const compareKeys = (a: Key, b: Key) => {
+  // A segment is finite, as two infinite ranks differ by `NaN`, which
+  // `sort()` takes for equal.
   const rank = (elem?: number | typeof SEGMENT) => (
-    elem === SEGMENT ? -Infinity : Number(elem ?? -Infinity)
+    elem === SEGMENT ? -Number.MAX_VALUE : Number(elem ?? -Infinity)
   )
   for(let i = 0; i < Math.max(a.length, b.length); i++) {
     const diff = rank(a[i]) - rank(b[i])

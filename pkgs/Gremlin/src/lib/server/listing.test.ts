@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import gremlin from 'gremlin'
 import { putRepresentation } from '#lib/server/edits.js'
 import {
-  layerRows, listingAt as listed, overlay, resolveSpots, stack,
+  compareKeys, layerRows, listingAt as listed, overlay, resolveSpots, stack,
+  type Key,
   type Content,
 } from '#lib/server/listing.js'
 import {
@@ -176,6 +177,24 @@ describe('child counts across layers (US2)', () => {
     const layer = await seed(source, { docs: { m: {}, n: {} } })
     await mount(source, { from: tree.get('a')!, to: layer.get('')! })
     expect(await agrees(tree.get('')!, ['a'])).toEqual({ docs: 2 })
+  })
+})
+
+describe('compareKeys', () => {
+  const sorted = (...keys: Array<Key>) => [...keys].sort(compareKeys)
+
+  it('ranks layers below a segment by their order', () => {
+    expect(sorted(['/', '/', 1], ['/', '/', 0])).toEqual([['/', '/', 0], ['/', '/', 1]])
+  })
+
+  it('ranks a start before what it mounts, & a layer before its links', () => {
+    expect(sorted(['/', 0], ['/'], [])).toEqual([[], ['/'], ['/', 0]])
+    expect(sorted([0, '/'], [0])).toEqual([[0], [0, '/']])
+    expect(sorted([1], [0, '/'])).toEqual([[0, '/'], [1]])
+  })
+
+  it('finds a key equal to itself', () => {
+    expect(compareKeys(['/', 2, '/'], ['/', 2, '/'])).toBe(0)
   })
 })
 
