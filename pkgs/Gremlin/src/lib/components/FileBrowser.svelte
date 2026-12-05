@@ -12,13 +12,13 @@
     listing, type Child, type Content,
   } from '#lib/remotes/listing.remote.js'
   import { versions } from '#lib/remotes/versions.remote.js'
-  import { dropGenerator, menuOn, navigateOnClick, toHTTP, type Placement } from '#lib'
+  import { dropGenerator, menuOn, navigateOnClick, toHTTP } from '#lib'
   import settings, { type DetailsView } from '#lib/settings.svelte.js'
   import { sizeOf } from '#lib/size.js'
   import { partsOf } from '#lib/search.js'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
   import {
-    CONTENTS, SPOTS, queryOf, screenOf, type View,
+    BEST, CONTENTS, SPOTS, queryOf, screenOf, type View,
   } from '#lib/views.js'
 
   let {
@@ -175,44 +175,81 @@
     view = SPOTS
   }
 
-  function tileFor(
-    { name, ids: [id], parents: [from], contents, container, moved, childCount }: Child
-  ) {
+  /** How an entry shows its best Content: its preview, or its type’s icon. */
+  function faceOf(contents: Array<Content>, name: string) {
     const best = contents.at(0)
     const type = best?.type as KnownTypes
-    const cid = best?.cid
-    const { src, alt } = (() => {
-      const { icon, glyph, displayable } = iconFor(type)
-      if(displayable && cid) {
-        return { src: icon ?? toHTTP({ cid }), alt: name }
-      } else {
-        return { src: icon, alt: glyph }
-      }
-    })()
-    // Files dropped on a folder go into it, & on a file, onto it (FR-018).
-    const placement: Placement = (container || best == null) ? 'nest' : 'version'
+    const { icon, glyph, displayable } = iconFor(type)
+    const inline = displayable && best != null
     return {
-      name,
-      id,
-      from,
-      cid,
-      size: contents[0]?.size ?? null,
-      choices: contents.length,
-      childCount,
-      src,
-      alt,
+      best,
       type,
-      moved,
-      placement,
-      editable: {
-        target: name ? [...path, name] : path,
-        tile: { name, id, from, ...(moved ? { moved } : {}) },
-        contents: best != null,
-        ...(best ? { content: best } : {}),
-      },
+      src: inline ? (icon ?? toHTTP({ cid: best.cid })) : icon,
+      alt: inline ? name : glyph,
+      size: best?.size ?? null,
+      choices: contents.length,
     }
   }
+
+  const OWN = 'Its own Contents'
+
+  function tileFor(
+    { name, ids: [id], parents: [from], contents, moved, childCount }: Child
+  ) {
+    const { best, ...face } = faceOf(contents, name)
+    const editable = {
+      target: [...path, name],
+      tile: { name, id, from, ...(moved ? { moved } : {}) },
+      contents: best != null,
+      ...(best ? { content: best } : {}),
+    }
+    return {
+      ...face,
+      key: name,
+      own: false,
+      name,
+      label: name,
+      at: [...path, name],
+      href: resolve([...path, name].join('/')) as string,
+      go: enter,
+      menu: menuFor(editable) as ((evt: MouseEvent) => void) | undefined,
+      drag: { id, from } as { id: Id, from: Id } | null,
+      childCount: childCount as number | null,
+      moved,
+      named: name as string | null,
+      moves: true,
+    }
+  }
+
+  /** The listed Spot’s own Contents, as an entry before its children. */
+  function ownTile(contents: Array<Content>): ReturnType<typeof tileFor> {
+    const { best, ...face } = faceOf(contents, '⨷')
+    return {
+      ...face,
+      // Children are keyed by name, & one may be named ⨷, but none ''.
+      key: '',
+      own: true,
+      name: '⨷',
+      label: OWN,
+      at: path,
+      href: addressOf(BEST),
+      go: () => view = BEST,
+      menu: menuFor({ target: path, contents: true, content: best }),
+      drag: null,
+      childCount: null,
+      moved: undefined,
+      named: path.at(-1) ?? null,
+      moves: false,
+    }
+  }
+
+  /** Makes an entry a drag source, if it’s a Spot. */
+  const dragAs = (node: HTMLElement, drag: { id: Id, from: Id } | null) => (
+    drag ? dropSource(node) : undefined
+  )
 </script>
+
+<!-- eslint-disable svelte/no-navigation-without-resolve -- Entries’ hrefs are resolved in tileFor() & addressOf(). -->
 
 <nav
   class="details"
@@ -226,7 +263,10 @@
   {:else}
     {@const here = await listing({ path })}
     {@const { contents } = here}
-    {@const tiles = here.children.map(tileFor)}
+    {@const tiles = [
+      ...(here.children.length > 0 && contents.length > 0 ? [ownTile(contents)] : []),
+      ...here.children.map(tileFor),
+    ]}
     {@const shown = screenOf(here, view)}
     <div class="views" role="group" aria-label="View as">
       <button
@@ -289,23 +329,26 @@
             </thead>
             <tbody>
               {#each tiles as {
-                name, id, from, choices, childCount, size, src, alt, type, moved, placement,
-                editable,
-              } (name)}
+                key, own, name, label, at, href, go, menu, drag, choices, childCount, size,
+                src, alt, type, moved, named, moves,
+              } (key)}
                 {@const { target } = dropGenerator({
-                  path: () => [...path, name],
+                  path: () => at,
                   log,
-                  placement: () => placement,
+                  placement: () => 'entry',
+                  named,
+                  ...(moves ? {} : { moves }),
                 })}
                 <tr
+                  class:own
                   class:moved
                   use:target
-                  use:dropSource
-                  draggable="true"
-                  data-kind="spot"
-                  data-id={id}
-                  data-from={from}
-                  {...menuOn(menuFor(editable))}
+                  use:dragAs={drag}
+                  draggable={drag ? 'true' : undefined}
+                  data-kind={drag ? 'spot' : undefined}
+                  data-id={drag?.id}
+                  data-from={drag?.from}
+                  {...(menu ? menuOn(menu) : {})}
                 >
                   <td class="icon">
                     {#if src}
@@ -316,19 +359,17 @@
                   </td>
                   <td>
                     <a
-                      href={resolve([...path, name].join('/'))}
-                      onclick={navigateOnClick({
-                        target: [...path, name],
-                        set: enter,
-                        menu: menuFor(editable),
-                      })}
+                      {href}
+                      title={label}
+                      aria-label={own ? label : undefined}
+                      onclick={navigateOnClick({ target: at, set: go, ...(menu ? { menu } : {}) })}
                     >{name}</a>{#if moved}<b
                       class="moved-badge"
                       title="Moved by its owner"
                     >⚠</b>{/if}</td>
                   <td class="type">{type ?? 'folder'}</td>
                   <td class="count">{choices}</td>
-                  <td class="count">{childCount}</td>
+                  <td class="count">{childCount ?? ''}</td>
                   <td class="count">{size == null ? '' : sizeOf(size)}</td>
                 </tr>
               {/each}
@@ -339,36 +380,35 @@
     {:else}
       <ul data-screen="A">
         {#each tiles as {
-          name, id, from, choices, src, alt, moved, placement, editable,
-        } (name)}
-          <!-- A file dropped on a file’s tile is its new version. -->
+          key, own, name, label, at, href, go, menu, drag, choices, src, alt, moved, named, moves,
+        } (key)}
           {@const { target } = dropGenerator({
-            path: () => [...path, name],
+            path: () => at,
             log,
-            placement: () => placement,
+            placement: () => 'entry',
+            named,
+            ...(moves ? {} : { moves }),
           })}
           <li
+            class:own
             class:moved
             use:target
-            {...menuOn(menuFor(editable))}
+            {...(menu ? menuOn(menu) : {})}
           >
             <a
-              href={resolve([...path, name].join('/'))}
-              title={name}
-              onclick={navigateOnClick({
-                target: [...path, name],
-                set: enter,
-                menu: menuFor(editable),
-              })}
+              {href}
+              title={label}
+              aria-label={own ? label : undefined}
+              onclick={navigateOnClick({ target: at, set: go, ...(menu ? { menu } : {}) })}
             >
               <img
                 {src}
                 {alt}
-                use:dropSource
-                data-kind="spot"
-                data-id={id}
-                data-from={from}
-                draggable="true"
+                use:dragAs={drag}
+                data-kind={drag ? 'spot' : undefined}
+                data-id={drag?.id}
+                data-from={drag?.from}
+                draggable={drag ? 'true' : 'false'}
               />
               <span class="resource">{name}</span>
               {#if choices > 1}

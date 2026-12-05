@@ -174,7 +174,7 @@ The user copies the address while on screen D, E, or C and sends it to someone, 
 - **FR-015**: Each screen, with its Spot, for D and E its Content, and for D an older version when one is shown, MUST have a distinct address, so reloading, sharing, and the browser's back and forward buttons reproduce it.
 - **FR-016**: An address naming a Content the Spot no longer holds, or a version the Content doesn't have, MUST show screen C for that Spot with a notice saying the named Content or version is gone.
 - **FR-017**: Content that can't be displayed inline MUST be shown on screens B and D as its icon, name, type, size, and a link to its data, and MUST behave as a displayed Content for FR-006.
-- **FR-018**: Dropping files on screens B, C, D, or E MUST add them to the Spot as alternative Contents, and dropping on screen A MUST nest them, as the drop rules of spec 004 already state for a Spot's Contents page and its listing.
+- **FR-018**: Dropping files on screens B, C, D, or E MUST add them to the Spot as alternative Contents, and dropping on screen A MUST nest them, as the drop rules of spec 004 already state for a Spot's Contents page and its listing. *(Amended by spec 009 FR-007 & FR-011: on screen A, only drops on the background nest. Drops on an entry are placed by name.)*
 - **FR-019**: Clicking a Spot or Content with a modifier other than Ctrl, or with the middle button, MUST keep the browser's default of opening the screen's address in a new tab or window.
 
 ### Key Entities *(include if feature involves data)*

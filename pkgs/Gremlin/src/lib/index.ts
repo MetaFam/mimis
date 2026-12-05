@@ -5,6 +5,7 @@ import { moveContent } from '#lib/remotes/moveContent.remote.js'
 import { listing } from '#lib/remotes/listing.remote.js'
 import { spotId } from '#lib/remotes/spotId.remote.js'
 import { addFiles } from '#lib/ipfs.js'
+import { splitName } from '#lib/mimetypes.js'
 import type { Node, DirNode } from '../types'
 
 export function toHTTP({ url, cid }: {
@@ -312,21 +313,46 @@ let dropSource: Array<string> | null = null
 
 /**
  * Where files dropped on a target go: `nest`, into Spots named for
- * them, or onto the target’s Spot itself, as a new `version` of its
- * best Content of their type or as a new `alternative` (FR-017,
- * FR-018). Folders dropped on a target nest whatever its placement.
+ * them; `alternative`, onto the target’s Spot as new Contents ranked
+ * last; or, on a listing’s `entry`, by name: onto its Spot if they’re
+ * named for it, & otherwise nested in it (FR-007). Folders dropped on
+ * a target nest whatever its placement.
  */
-export type Placement = 'nest' | 'version' | 'alternative'
+export type Placement = 'nest' | 'alternative' | 'entry'
+
+/**
+ * Whether a file dropped on an entry named `named` goes onto its Spot:
+ * when it’s `ext.ext`, or `named` is its name. The root’s is `null`.
+ */
+export function landsOn(fileName: string, named: string | null) {
+  const { title, ext } = splitName(fileName)
+  return title === ext || title === named
+}
+
+/** How `addFiles` takes a file dropped on a target placing it so. */
+export function placeFile(placement: Placement, fileName: string, named: string | null) {
+  const onto = (
+    placement === 'alternative'
+    || (placement === 'entry' && landsOn(fileName, named))
+  )
+  return { onto, alternative: onto }
+}
 
 /** The type a table row carries while it’s dragged to a new rank. */
 export const RANK_DRAG = 'application/x-mimis-rank'
 
 export function dropGenerator(
-  { path: currentPath, log = () => {}, placement = () => 'nest' }:
+  {
+    path: currentPath, log = () => {}, placement = () => 'nest', named = null, moves = true,
+  }:
   {
     path: () => Array<string>
     log?: (msg: unknown) => void
     placement?: () => Placement | Promise<Placement>
+    /** An entry’s own name, which files named for it are placed onto. */
+    named?: string | null
+    /** Whether a dragged Spot or Content dropped on it moves there. */
+    moves?: boolean
   }
 ) {
   async function process(
@@ -356,8 +382,11 @@ export function dropGenerator(
           await addFiles({
             files: [file],
             path,
-            onto: top && placed !== 'nest',
-            alternative: top && placed === 'alternative',
+            ...(top ? (
+              placeFile(placed, file.name, named)
+            ) : (
+              { onto: false, alternative: false }
+            )),
           })
         }
       }
@@ -433,6 +462,7 @@ export function dropGenerator(
 ,
       }
 
+      if(drop.entries.length === 0 && !moves) return
       if(drop.entries.length > 0) {
         await process(drop.entries, drop.destination)
         listing({ path: drop.destination }).refresh()

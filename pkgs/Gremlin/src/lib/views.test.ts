@@ -17,6 +17,7 @@ describe('viewOf & queryOf (FR-015)', () => {
     [{ screen: 'content', content: 'u1' }, '?content=u1'],
     [{ screen: 'content', content: 'u1', version: 'bafyV' }, '?content=u1&version=bafyV'],
     [{ screen: 'versions', content: 'u1' }, '?versions=u1'],
+    [{ screen: 'best' }, '?best'],
   ])('writes %j as %j & reads it back', (view, query) => {
     expect(queryOf(view)).toBe(query)
     expect(viewOf(params(query))).toEqual(view)
@@ -34,6 +35,12 @@ describe('viewOf & queryOf (FR-015)', () => {
     expect(viewOf(params('?versions=a&content=b&contents')))
     .toEqual({ screen: 'versions', content: 'a' })
     expect(viewOf(params('?content=b&contents'))).toEqual({ screen: 'content', content: 'b' })
+  })
+
+  it('prefers contents, then content, to best', () => {
+    expect(viewOf(params('?contents&best'))).toEqual({ screen: 'contents' })
+    expect(viewOf(params('?content=u&best'))).toEqual({ screen: 'content', content: 'u' })
+    expect(viewOf(params('?best'))).toEqual({ screen: 'best' })
   })
 
   it('ignores a version without a content', () => {
@@ -70,6 +77,20 @@ describe('screenOf (R2)', () => {
   it('shows a leaf as B, its best Content', () => {
     expect(screenOf(leaf, SPOTS)).toEqual({ screen: 'B', content: first })
   })
+
+  it.each([['a Spot with children', both], ['a leaf', leaf]])(
+    'shows the best of %s as B, when asked for it',
+    (_, listed) => {
+      expect(screenOf(listed, { screen: 'best' })).toEqual({ screen: 'B', content: first })
+    },
+  )
+
+  it.each([['a Spot with children', folder], ['an empty Spot', empty]])(
+    'shows %s with no Contents as A, though asked for its best',
+    (_, listed) => {
+      expect(screenOf(listed, { screen: 'best' })).toEqual({ screen: 'A' })
+    },
+  )
 
   it.each([['a leaf', leaf], ['a Spot with children', both]])(
     'shows the Contents of %s as C',

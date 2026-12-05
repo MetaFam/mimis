@@ -374,6 +374,30 @@ describe('addresses (US5)', () => {
     await vi.waitFor(() => expect(screenIn()).toBe('D'))
   })
 
+  it('opens a folder’s own best at ?best, & its listing going back (FR-005)', async () => {
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({
+        layers: [2],
+        contents: [file('a1')],
+        children: [{ name: 'prints', ids: [3], parents: [2], contents: [], container: true, childCount: 1 }],
+      }),
+      { refresh: vi.fn() },
+    ))
+    const { afterNavigate } = await import('$app/navigation')
+    vi.mocked(afterNavigate).mockClear()
+    await at('/art/?best')
+    await vi.waitFor(() => expect(screenIn()).toBe('B'))
+    const [[navigated]] = vi.mocked(afterNavigate).mock.calls
+    const to = (address: string) => (
+      navigated({ to: { url: new URL(address, 'http://localhost') } } as never)
+    )
+    to('/art/')
+    await vi.waitFor(() => expect(screenIn()).toBe('A'))
+    expect(panes()[0].querySelector('[data-screen="A"] > :first-child')!.classList.contains('own')).toBe(true)
+    to('/art/?best')
+    await vi.waitFor(() => expect(screenIn()).toBe('B'))
+  })
+
   it.each([
     ['a Content that’s gone', '/a/hat/?content=gone', 'gone'],
     ['a version the Content doesn’t have', '/a/hat/?content=h2&version=bafyNope', 'bafyNope'],

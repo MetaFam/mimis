@@ -70,7 +70,7 @@ The number a row shows is exactly how many entries the user will see on opening 
 ### Functional Requirements
 
 - **FR-001**: The table layout of screen A MUST show, for each listed Spot, how many Spots it directly contains, in a column headed "Children".
-- **FR-002**: The count MUST equal the number of entries that Spot's own screen A listing shows: distinct child names across the user's tree and every mounted layer, each name once, including mounts and moved links.
+- **FR-002**: The count MUST equal the number of child Spots that Spot's own screen A listing shows, not counting its own-Contents entry `⨷` (spec 009 FR-010): distinct child names across the user's tree and every mounted layer, each name once, including mounts and moved links.
 - **FR-003**: The count MUST include only direct children, not descendants further down.
 - **FR-004**: A Spot containing no Spots MUST show 0, whatever Contents it holds.
 - **FR-005**: The count MUST be shown in full, right-aligned with the table's other counts.

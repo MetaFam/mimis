@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render } from 'vitest-browser-svelte'
+import { cleanup, render } from 'vitest-browser-svelte'
 import FileBrowser from './FileBrowser.svelte'
 import type { Listing } from '#lib/remotes/listing.remote.js'
 import settings from '#lib/settings.svelte.js'
@@ -16,7 +16,9 @@ const {
   const refresh = vi.fn()
   return {
     refresh,
-    drops: [] as Array<{ path: () => Array<string>, placement?: () => unknown }>,
+    drops: [] as Array<{
+      path: () => Array<string>, placement?: () => unknown, named?: string | null, moves?: boolean,
+    }>,
     listing: vi.fn<Listed>(() => Object.assign(
       Promise.resolve<Listing>({
         layers: [1],
@@ -82,6 +84,8 @@ vi.mock('#lib', async (original) => {
 })
 
 afterEach(() => {
+  // Unmounted first, so resetting the settings re-renders nothing.
+  cleanup()
   document.body.innerHTML = ''
   drops.length = 0
   settings.detailsView = 'icons'
@@ -447,16 +451,40 @@ describe('the table view (FR-016)', () => {
   })
 })
 
-describe('where dropped files go (FR-017, FR-018)', () => {
+describe('where dropped files go (FR-007, FR-017)', () => {
   const content = { id: 'c', uuid: 'c', cid: 'bafyC', type: 'image/png', size: 1, spot: 2, versions: 1 }
-  const placements = async (listed: Listing) => {
-    listing.mockImplementation(() => Object.assign(Promise.resolve(listed), { refresh }))
-    await render(FileBrowser, { props: { path: ['a'] } })
-    await vi.waitFor(() => expect(drops.length).toBeGreaterThan(1))
-    return Object.fromEntries(await Promise.all(drops.map(async ({ path, placement }) => (
-      [path().join('/'), await placement?.()]
-    ))))
+  const both: Listing = {
+    layers: [1],
+    contents: [content],
+    children: [
+      { name: 'hat', ids: [3], parents: [1], contents: [content], container: false, childCount: 0 },
+      { name: 'docs', ids: [4], parents: [1], contents: [content], container: true, childCount: 1 },
+    ],
   }
+  /** The page’s drop target & each entry’s, in order, as each was made. */
+  const targets = async (listed: Listing, { path = ['a'], layout = 'icons' } = {}) => {
+    settings.detailsView = layout as 'icons' | 'table'
+    listing.mockImplementation(() => Object.assign(Promise.resolve(listed), { refresh }))
+    await render(FileBrowser, { props: { path } })
+    await vi.waitFor(() => expect(drops.length).toBe(listed.children.length + 2))
+    return Promise.all(drops.map(async ({ path, placement, named, moves }) => (
+      { path: path().join('/'), placement: await placement?.(), named, moves }
+    )))
+  }
+
+  it.each(['icons', 'table'])('places drops on each entry by name, in the %s layout', async (layout) => {
+    expect(await targets(both, { layout })).toEqual([
+      { path: 'a', placement: 'nest', named: undefined, moves: undefined },
+      { path: 'a', placement: 'entry', named: 'a', moves: false },
+      { path: 'a/hat', placement: 'entry', named: 'hat', moves: undefined },
+      { path: 'a/docs', placement: 'entry', named: 'docs', moves: undefined },
+    ])
+  })
+
+  it('names the root’s ⨷ nothing, so only ext.ext lands on the root', async () => {
+    const [, own] = await targets(both, { path: [] })
+    expect(own).toEqual({ path: '', placement: 'entry', named: null, moves: false })
+  })
 
   afterEach(() => {
     listing.mockReset()
@@ -470,17 +498,6 @@ describe('where dropped files go (FR-017, FR-018)', () => {
     ))
   })
 
-  it('versions a file’s tile, & nests into a folder’s & a folder’s page', async () => {
-    expect(await placements({
-      layers: [1],
-      contents: [content],
-      children: [
-        { name: 'hat', ids: [3], parents: [1], contents: [content], container: false, childCount: 0 },
-        { name: 'docs', ids: [4], parents: [1], contents: [content], container: true, childCount: 1 },
-      ],
-    })).toEqual({ a: 'nest', 'a/hat': 'version', 'a/docs': 'nest' })
-  })
-
   it('takes files dropped on a file’s page as alternatives', async () => {
     listing.mockImplementation(() => Object.assign(
       Promise.resolve<Listing>({ layers: [1], contents: [content], children: [] }),
@@ -490,6 +507,182 @@ describe('where dropped files go (FR-017, FR-018)', () => {
     await vi.waitFor(() => expect(document.querySelector('#media')).not.toBeNull())
     const [page] = drops
     expect(await page.placement?.()).toBe('alternative')
+  })
+})
+
+describe('the own-Contents entry (US1)', () => {
+  const picture = (uuid: string, { type = 'image/png', spot = 7 } = {}) => (
+    { id: uuid, uuid, cid: `bafy${uuid}`, type, size: 2048, spot, versions: 1 }
+  )
+  const child = (name: string) => (
+    { name, ids: [name], parents: [7], contents: [], container: true, childCount: 1 }
+  )
+  const show = async (
+    listed: Partial<Listing>,
+    { path = ['art'], layout = 'icons' as 'icons' | 'table' } = {},
+  ) => {
+    settings.detailsView = layout
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({ layers: [7], contents: [], children: [], ...listed }),
+      { refresh },
+    ))
+    await render(FileBrowser, { props: { path } })
+    return vi.waitFor(() => {
+      const shown = document.querySelector('[data-screen]')
+      expect(shown).not.toBeNull()
+      return shown!
+    })
+  }
+  const art = {
+    contents: [picture('a1'), picture('a2')],
+    children: [child('sketches'), child('prints')],
+  }
+  const entries = () => (
+    [...document.querySelectorAll('[data-screen="A"] > li, [data-screen="A"] tbody tr')]
+  )
+  const names = () => (
+    entries().map((entry) => entry.querySelector('.resource, td > a')!.textContent!.trim())
+  )
+
+  afterEach(() => {
+    listing.mockReset()
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({
+        layers: [1],
+        contents: [],
+        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true, childCount: 1 }],
+      }),
+      { refresh },
+    ))
+  })
+
+  it('lists ⨷ first among the tiles, showing the best Content & its choices (FR-001–FR-003)', async () => {
+    await show(art)
+    await vi.waitFor(() => expect(names()).toEqual(['⨷', 'sketches', 'prints']))
+    const [own] = entries()
+    expect(own.classList.contains('own')).toBe(true)
+    const link = own.querySelector('a')!
+    expect(link.getAttribute('title')).toBe('Its own Contents')
+    expect(link.getAttribute('aria-label')).toBe('Its own Contents')
+    expect(own.querySelector('img')!.getAttribute('src')).toContain('bafya1')
+    expect(own.querySelector('b.choices')!.textContent).toBe('2')
+  })
+
+  it('lists ⨷ first among the rows, with its type, choices, & size, but no children', async () => {
+    await show(art, { layout: 'table' })
+    await vi.waitFor(() => expect(names()).toEqual(['⨷', 'sketches', 'prints']))
+    const [own] = entries()
+    expect(own.classList.contains('own')).toBe(true)
+    expect([...own.querySelectorAll('td')].slice(1).map(({ textContent }) => textContent!.trim()))
+    .toEqual(['⨷', 'image/png', '2', '', '2.0 KiB'])
+  })
+
+  it('lists no ⨷ for a Spot without Contents (FR-004)', async () => {
+    await show({ children: art.children })
+    await vi.waitFor(() => expect(names()).toEqual(['sketches', 'prints']))
+    expect(document.querySelector('.own')).toBeNull()
+  })
+
+  it('opens a Spot with Contents & no children on its best, with no ⨷ (FR-004)', async () => {
+    const shown = await show({ contents: art.contents })
+    expect(shown.getAttribute('data-screen')).toBe('B')
+    expect(document.querySelector('.own')).toBeNull()
+  })
+
+  it('lists ⨷ for Contents that only a mounted layer holds (US1-5)', async () => {
+    await show({ layers: [7, 9], contents: [picture('m1', { spot: 9 })], children: art.children })
+    await vi.waitFor(() => expect(names()).toEqual(['⨷', 'sketches', 'prints']))
+  })
+
+  it('keeps ⨷ from being dragged as a Spot (FR-008)', async () => {
+    await show(art)
+    const own = await vi.waitFor(() => {
+      const found = document.querySelector('.own')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    for(const element of [own, ...own.querySelectorAll('*')]) {
+      expect(element.getAttribute('draggable')).not.toBe('true')
+      expect(element.hasAttribute('data-kind')).toBe(false)
+    }
+  })
+
+  it('lists ⨷ beside a child named ⨷, first (FR-009)', async () => {
+    await show({ ...art, children: [child('⨷'), ...art.children] })
+    await vi.waitFor(() => expect(names()).toEqual(['⨷', '⨷', 'sketches', 'prints']))
+    const [own, named] = entries()
+    expect(own.classList.contains('own')).toBe(true)
+    expect(named.classList.contains('own')).toBe(false)
+    expect(named.querySelector('a')!.getAttribute('aria-label')).not.toBe('Its own Contents')
+  })
+
+  it('lists ⨷ at the root too', async () => {
+    await show(art, { path: [] })
+    await vi.waitFor(() => expect(names()).toEqual(['⨷', 'sketches', 'prints']))
+  })
+
+  it('shows the icon of a best Content that can’t be shown inline', async () => {
+    await show({ ...art, contents: [picture('p1', { type: 'application/pdf' })] })
+    await vi.waitFor(() => expect(names()[0]).toBe('⨷'))
+    const img = document.querySelector('.own img')!
+    expect(img.getAttribute('src')).not.toContain('bafyp1')
+    expect(img.getAttribute('alt')).toBe('🗐')
+  })
+
+  describe('opening it (US2)', () => {
+    const ownLink = () => vi.waitFor(() => {
+      const found = document.querySelector<HTMLAnchorElement>('.own a')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    const screen = () => document.querySelector('[data-screen]')?.getAttribute('data-screen')
+
+    it('links ⨷ to its Spot’s best (FR-005)', async () => {
+      await show(art)
+      expect((await ownLink()).getAttribute('href')).toMatch(/\/art\/\?best$/)
+    })
+
+    it('shows the best Content alone on a click, at the same path', async () => {
+      await show(art)
+      ;(await ownLink()).click()
+      await vi.waitFor(() => expect(screen()).toBe('B'))
+      expect(document.querySelector('[data-screen="B"] img')!.getAttribute('src')).toContain('bafya1')
+      expect(listing.mock.calls.every(([where]) => where!.path.join('/') === 'art')).toBe(true)
+    })
+
+    it('goes on from the best to all the Contents', async () => {
+      await show(art)
+      ;(await ownLink()).click()
+      const best = await vi.waitFor(() => {
+        const found = document.querySelector<HTMLAnchorElement>('[data-screen="B"] a')
+        expect(found).not.toBeNull()
+        return found!
+      })
+      best.click()
+      await vi.waitFor(() => expect(screen()).toBe('C'))
+    })
+
+    it('shows the best straight away when asked for it', async () => {
+      settings.detailsView = 'icons'
+      listing.mockImplementation(() => Object.assign(
+        Promise.resolve<Listing>({ layers: [7], ...art }),
+        { refresh },
+      ))
+      await render(FileBrowser, { props: { path: ['art'], view: { screen: 'best' } } })
+      await vi.waitFor(() => expect(screen()).toBe('B'))
+    })
+
+    it('offers Contents & Versions on Ctrl+click, & nothing a Spot has (FR-006)', async () => {
+      await show(art)
+      ;(await ownLink()).dispatchEvent(new MouseEvent('click', {
+        ctrlKey: true, button: 0, bubbles: true, cancelable: true, clientX: 5, clientY: 5,
+      }))
+      const menu = document.querySelector<HTMLElement>('menu.context')!
+      await vi.waitFor(() => expect(menu.matches(':popover-open')).toBe(true))
+      const items = [...menu.querySelectorAll('button')].map(({ textContent }) => textContent!.trim())
+      expect(items).toEqual(expect.arrayContaining(['Contents', 'Versions']))
+      expect(items.filter((item) => /^(Rename|Resolve move|Delete)/.test(item))).toEqual([])
+    })
   })
 })
 

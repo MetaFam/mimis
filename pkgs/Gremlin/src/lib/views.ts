@@ -6,6 +6,7 @@ export type View = (
   | { screen: 'contents' }
   | { screen: 'content', content: string, version?: string }
   | { screen: 'versions', content: string }
+  | { screen: 'best' }
 )
 
 /** What a pane shows, once its listing is known. */
@@ -19,6 +20,7 @@ export type Screen = (
 
 export const SPOTS: View = Object.freeze({ screen: 'spots' })
 export const CONTENTS: View = Object.freeze({ screen: 'contents' })
+export const BEST: View = Object.freeze({ screen: 'best' })
 
 export function viewOf(params: Pick<URLSearchParams, 'get' | 'has'>): View {
   const versions = params.get('versions')
@@ -29,6 +31,7 @@ export function viewOf(params: Pick<URLSearchParams, 'get' | 'has'>): View {
     return { screen: 'content', content, ...(version ? { version } : {}) }
   }
   if(params.has('contents')) return { screen: 'contents' }
+  if(params.has('best')) return { screen: 'best' }
   return SPOTS
 }
 
@@ -36,6 +39,7 @@ export function queryOf(view: View) {
   switch(view.screen) {
     case 'spots': return ''
     case 'contents': return '?contents'
+    case 'best': return '?best'
     case 'versions': return `?${new URLSearchParams({ versions: view.content })}`
     case 'content': {
       const { content, version } = view
@@ -46,8 +50,8 @@ export function queryOf(view: View) {
 
 /**
  * A Spot that CONTAINS others, or holds nothing, shows them (A); one
- * holding only Contents shows its best (B). A Content the listing
- * doesn’t hold falls back to the Contents (C).
+ * holding only Contents shows its best (B), as does any asked for its
+ * best. A Content the listing doesn’t hold falls back to the Contents (C).
  */
 export function screenOf(
   { contents, children }: Pick<Listing, 'contents' | 'children'>,
@@ -60,6 +64,9 @@ export function screenOf(
       : { screen: 'A' }
     )
     case 'contents': return { screen: 'C' }
+    case 'best': return (
+      contents.length > 0 ? { screen: 'B', content: contents[0] } : { screen: 'A' }
+    )
     case 'content':
     case 'versions': {
       const content = contents.find(({ uuid }) => uuid === view.content)
