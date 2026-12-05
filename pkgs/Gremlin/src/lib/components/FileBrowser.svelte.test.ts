@@ -27,6 +27,7 @@ const {
           parents: [1],
           contents: [],
           container: true,
+          childCount: 1,
         }],
       }),
       { refresh },
@@ -127,7 +128,7 @@ describe('tiles (FR-015)', () => {
       Promise.resolve({
         layers: [1],
         contents: [],
-        children: [{ name: 'hat', ids: [2], parents: [1], contents, container: false }],
+        children: [{ name: 'hat', ids: [2], parents: [1], contents, container: false, childCount: 0 }],
       }),
       { refresh },
     ))
@@ -244,7 +245,7 @@ describe('the context menu', () => {
         layers: [1],
         contents: [],
         children: [{
-          name: 'listed', ids: [2], parents: [1], contents: [], container: true, moved: 'm1',
+          name: 'listed', ids: [2], parents: [1], contents: [], container: true, childCount: 1, moved: 'm1',
         }],
       }),
       { refresh },
@@ -338,7 +339,7 @@ describe('the table view (FR-016)', () => {
       Promise.resolve<Listing>({
         layers: [1],
         contents: [],
-        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true }],
+        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true, childCount: 1 }],
       }),
       { refresh },
     ))
@@ -361,9 +362,9 @@ describe('the table view (FR-016)', () => {
       layers: [1],
       contents: [],
       children: [
-        { name: 'docs', ids: [2], parents: [1], contents: [], container: true },
+        { name: 'docs', ids: [2], parents: [1], contents: [], container: true, childCount: 12 },
         {
-          name: 'hat', ids: [3], parents: [1], container: false,
+          name: 'hat', ids: [3], parents: [1], container: false, childCount: 0,
           contents: [content('bafyHat', 'image/svg+xml', 1536), content('bafyAlt', 'image/png')],
         },
       ],
@@ -372,9 +373,49 @@ describe('the table view (FR-016)', () => {
     const table = await toTable()
     const rows = [...table.querySelectorAll('table.entries tbody tr')]
     expect(rows.map((row) => [...row.querySelectorAll('td')].slice(1).map(({ textContent }) => textContent)))
-    .toEqual([['docs', 'folder', '0', ''], ['hat', 'image/svg+xml', '2', '1.5 KiB']])
+    .toEqual([['docs', 'folder', '0', '12', ''], ['hat', 'image/svg+xml', '2', '0', '1.5 KiB']])
     expect(rows[1].querySelector('img')!.getAttribute('src')).toContain('bafyHat')
     expect(rows.map((row) => row.getAttribute('data-kind'))).toEqual(['spot', 'spot'])
+  })
+
+  describe('the Children column (US1, FR-001, FR-005, FR-006)', () => {
+    const children = [
+      { name: 'docs', ids: [2], parents: [1], contents: [], container: true, childCount: 1_000 },
+      { name: 'hat', ids: [3], parents: [1], contents: [content('bafyHat', 'image/png')], container: false, childCount: 0 },
+    ]
+    const headers = (within: Element) => (
+      [...within.querySelectorAll('th')].map(({ textContent }) => textContent!.trim())
+    )
+
+    it('heads a column of how many each Spot contains, after its choices', async () => {
+      listed({ layers: [1], contents: [], children })
+      await render(FileBrowser, { props: { path: ['a'] } })
+      const table = await toTable()
+      expect(headers(table)).toEqual(['Icon', 'Name', 'Type', 'Choices', 'Children', 'Size'])
+      const cells = [...table.querySelectorAll('tbody tr')].map((row) => row.querySelectorAll('td')[4])
+      expect(cells.map(({ textContent }) => textContent)).toEqual(['1000', '0'])
+      expect(cells.every((cell) => cell.classList.contains('count'))).toBe(true)
+    })
+
+    it('adds nothing to the icons layout', async () => {
+      settings.detailsView = 'icons'
+      listed({ layers: [1], contents: [], children })
+      await render(FileBrowser, { props: { path: ['a'] } })
+      await vi.waitFor(() => expect(document.querySelectorAll('[data-screen="A"] > li')).toHaveLength(2))
+      expect(document.querySelector('nav.details')!.textContent).not.toContain('Children')
+      expect(document.querySelector('nav.details')!.textContent).not.toContain('1000')
+    })
+
+    it('adds nothing to a Spot’s Contents (screen C)', async () => {
+      listed({ layers: [1], contents: [content('bafyHat', 'image/png')], children: [] })
+      await render(FileBrowser, { props: { path: ['a', 'hat'], view: { screen: 'contents' } } })
+      const choices = await vi.waitFor(() => {
+        const found = document.querySelector('[data-screen="C"] .alternatives')
+        expect(found).not.toBeNull()
+        return found!
+      })
+      expect(headers(choices)).not.toContain('Children')
+    })
   })
 
   it('offers a row’s rename in its context menu (FR-001)', async () => {
@@ -423,7 +464,7 @@ describe('where dropped files go (FR-017, FR-018)', () => {
       Promise.resolve<Listing>({
         layers: [1],
         contents: [],
-        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true }],
+        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true, childCount: 1 }],
       }),
       { refresh },
     ))
@@ -434,8 +475,8 @@ describe('where dropped files go (FR-017, FR-018)', () => {
       layers: [1],
       contents: [content],
       children: [
-        { name: 'hat', ids: [3], parents: [1], contents: [content], container: false },
-        { name: 'docs', ids: [4], parents: [1], contents: [content], container: true },
+        { name: 'hat', ids: [3], parents: [1], contents: [content], container: false, childCount: 0 },
+        { name: 'docs', ids: [4], parents: [1], contents: [content], container: true, childCount: 1 },
       ],
     })).toEqual({ a: 'nest', 'a/hat': 'version', 'a/docs': 'nest' })
   })
@@ -457,7 +498,7 @@ describe('landing screens (US1)', () => {
     { id: uuid, uuid, cid: `bafy${uuid}`, type: 'image/png', size: 1, spot: 2, versions: 1 }
   )
   const spot = (name: string, { container = true, contents = [] as Array<ReturnType<typeof picture>> } = {}) => (
-    { name, ids: [name], parents: [1], contents, container }
+    { name, ids: [name], parents: [1], contents, container, childCount: container ? 1 : 0 }
   )
   const tree: Record<string, Listing> = {
     '': { layers: [1], contents: [], children: [spot('image')] },
@@ -500,7 +541,7 @@ describe('landing screens (US1)', () => {
       Promise.resolve<Listing>({
         layers: [1],
         contents: [],
-        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true }],
+        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true, childCount: 1 }],
       }),
       { refresh },
     ))
@@ -608,7 +649,7 @@ describe('Contents & one Content (US2)', () => {
       Promise.resolve<Listing>({
         layers: [1],
         contents: [],
-        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true }],
+        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true, childCount: 1 }],
       }),
       { refresh },
     ))
@@ -730,7 +771,7 @@ describe('versions (US4)', () => {
       Promise.resolve<Listing>({
         layers: [1],
         contents: [],
-        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true }],
+        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true, childCount: 1 }],
       }),
       { refresh },
     ))
@@ -772,7 +813,7 @@ describe('the item menu reaches C & E (US3)', () => {
     { id: uuid, uuid, cid: `bafy${uuid}`, type: 'image/png', size: 1, spot: 2, versions: 1 }
   )
   const spot = (name: string, contents: Array<ReturnType<typeof file>>, container = false) => (
-    { name, ids: [name], parents: [1], contents, container }
+    { name, ids: [name], parents: [1], contents, container, childCount: container ? 1 : 0 }
   )
   const tree: Record<string, Listing> = {
     a: {
@@ -827,7 +868,7 @@ describe('the item menu reaches C & E (US3)', () => {
       Promise.resolve<Listing>({
         layers: [1],
         contents: [],
-        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true }],
+        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true, childCount: 1 }],
       }),
       { refresh },
     ))

@@ -51,7 +51,9 @@
           <td>
             <a
               href={href(version)}
-              onclick={navigateOnClick({ target: path, set: () => open(version) })}
+              onclick={navigateOnClick({
+                target: path, set: () => open(version),
+              })}
             ><time datetime={version.createdAt}>
               {
                 new Date(version.createdAt)

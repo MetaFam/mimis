@@ -3,9 +3,11 @@ import { query } from '$app/server'
 import { error, isHttpError } from '@sveltejs/kit'
 import settings from '#lib/settings.svelte.js'
 import { g, writeLayer } from '#lib/server/janusgraph.js'
-import { listingAt } from '#lib/server/listing.js'
+import { listingAt, type Listed, type Listing as Of } from '#lib/server/listing.js'
 
-export type { Child, Content, Listing } from '#lib/server/listing.js'
+export type { Content } from '#lib/server/listing.js'
+export type Child = Listed
+export type Listing = Of<Listed>
 
 const ListingSchema = v.object({
   path: v.array(v.string()),

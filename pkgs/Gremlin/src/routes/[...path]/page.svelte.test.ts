@@ -267,7 +267,7 @@ describe('the side of a Spot in the address', () => {
       Promise.resolve({
         layers: [1],
         contents: [{ id: 'c', uuid: 'c', cid: 'bafyC', type: 'image/png', size: 1, spot: 2, versions: 1 }],
-        children: [{ name: 'b', ids: [3], parents: [2], contents: [], container: true }],
+        children: [{ name: 'b', ids: [3], parents: [2], contents: [], container: true, childCount: 1 }],
       }),
       { refresh: vi.fn() },
     ))

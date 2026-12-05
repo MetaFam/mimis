@@ -28,7 +28,13 @@
   } = $props()
 
   const src = $derived(toHTTP({ cid: version ?? content.cid }))
-  const onclick = $derived(navigateOnClick({ target: [], set: open, ...(menu ? { menu } : {}) }))
+  const onclick = $derived(
+    navigateOnClick({ target: [], set: open, ...(menu ? { menu } : {}) })
+  )
+  const { icon, glyph, displayable = false } = $derived(
+    iconFor(content.type as KnownTypes)
+  )
+
 </script>
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- Its hrefs arrive resolved, with the view’s query after them, or are IPFS gateway URLs. -->
@@ -57,8 +63,11 @@
     <video {src} controls></video>
     <!-- The video’s own clicks drive its controls, so its caption is the link. -->
     <figcaption><a {href} {onclick}>{name}</a> {@render details()}</figcaption>
+  {:else if displayable}
+    <object data={src} title={name} type={content.type} width="100%" height="80dvh">
+      <p>Cannot display this content. <a {href} {onclick}>Open it in a new tab.</a></p>
+    </object>
   {:else}
-    {@const [icon, glyph] = iconFor(content.type as KnownTypes)}
     <a class="icon" {href} {onclick}><img src={icon} alt={glyph}/></a>
     <figcaption>
       {name} {@render details()}
@@ -72,13 +81,19 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+    width: 100%;
     gap: 0.5em;
     margin: auto;
   }
 
-  img, video {
-    max-width: 100%;
+  img, video, object {
+    display: block;
+    max-width: 90%;
     height: 80dvh;
+  }
+
+  object {
+    border: 3px double var(--border-color, light-dark(#3333, #CCC3));
   }
 
   .icon img {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import gremlin from 'gremlin'
 import { putRepresentation } from '#lib/server/edits.js'
 import {
   layerRows, listingAt as listed, overlay, resolveSpots, stack,
@@ -10,6 +11,8 @@ import {
 } from '#lib/server/testing.js'
 
 type Source = ReturnType<typeof transaction>['source']
+
+const { statics: __ } = gremlin.process
 
 let source: Source
 let rollback: () => Promise<void>
@@ -43,7 +46,136 @@ describe('listingAt', () => {
       parents: [other],
       contents: [],
       container: false,
+      childCount: 0,
     }])
+  })
+})
+
+/** Every child’s count is how many entries its own listing shows (SC-001). */
+const agrees = async (from: Id, path: Array<string>) => {
+  const { children } = await listed({ source, from: source.V(from), path })
+  for(const { name, childCount } of children) {
+    const below = await listed({ source, from: source.V(from), path: [...path, name] })
+    expect({ name, childCount }).toEqual({ name, childCount: below.children.length })
+  }
+  return Object.fromEntries(children.map(({ name, childCount }) => [name, childCount]))
+}
+
+describe('child counts (US1)', () => {
+  it('counts each listed Spot’s direct children, & 0 for none', async () => {
+    const tree = await seed(source, { a: { docs: { x: { deep: {} }, y: {}, z: {} }, hat: {} } })
+    expect(await agrees(tree.get('')!, ['a'])).toEqual({ docs: 3, hat: 0 })
+  })
+
+  it('counts 0 for a Spot holding only Contents (FR-004)', async () => {
+    const tree = await seed(source, { a: { hat: {} } })
+    await attach(source, { to: tree.get('a/hat')!, type: 'image/png', cid: 'bafyHat' })
+    const { children: [hat] } = await listed({ source, from: source.V(tree.get('')!), path: ['a'] })
+    expect(hat.contents).toHaveLength(1)
+    expect(hat.childCount).toBe(0)
+  })
+
+  it('counts a link mount as one child, moved or not', async () => {
+    const tree = await seed(source, { a: { docs: {} }, p: {}, q: { m: {} } })
+    const uuid = (await source.V(tree.get('q')!).outE('CONTAINS').values('uuid').next()).value as string
+    const parent = (await source.V(tree.get('p')!).values('uuid').next()).value as string
+    await mountLink(source, {
+      from: tree.get('a/docs')!, to: tree.get('q/m')!, uuid, path: 'm', parent,
+    })
+    const { children: [docs] } = await listed({ source, from: source.V(tree.get('')!), path: ['a', 'docs'] })
+    expect(docs).toMatchObject({ name: 'm', moved: expect.any(String) })
+    expect(await agrees(tree.get('')!, ['a'])).toEqual({ docs: 1 })
+  })
+
+  it('counts Unicode-named children once each', async () => {
+    const tree = await seed(source, { a: { docs: { '帽子 🎩': {}, café: {}, cafe: {} } } })
+    expect(await agrees(tree.get('')!, ['a'])).toEqual({ docs: 3 })
+  })
+
+  it('counts the root’s children too', async () => {
+    const tree = await seed(source, { a: { b: {}, c: {} }, d: {} })
+    expect(await agrees(tree.get('')!, [])).toEqual({ a: 2, d: 0 })
+  })
+})
+
+describe('child counts across layers (US2)', () => {
+  /** A Spot holding a link to a new Spot under each of `names`. */
+  const holding = async (...names: Array<string>) => {
+    const spot = await addSpot(source)
+    for(const name of names) await link(source, { from: spot, to: await addSpot(source), name })
+    return spot
+  }
+  /** Holds `holder`’s link `was` in `from` too, as `name`: the same link, renamed. */
+  const relink = async (from: Id, name: string, holder: Id, was: string) => {
+    const { value } = await (
+      source.V(holder).outE('CONTAINS').has('path', was)
+      .project('uuid', 'to').by('uuid').by(__.inV().id())
+      .next()
+    )
+    const row = value as Map<string, unknown>
+    await link(source, { from, to: row.get('to') as Id, name, uuid: row.get('uuid') as string })
+  }
+
+  it('counts the names of the layers a child mounts (US2-1)', async () => {
+    const tree = await seed(source, { a: { docs: { x: {} } } })
+    await mount(source, { from: tree.get('a/docs')!, to: await holding('p', 'q') })
+    expect(await agrees(tree.get('')!, ['a'])).toEqual({ docs: 3 })
+  })
+
+  it('counts a name shared by two layers’ Spots once (US2-1, US2-2)', async () => {
+    const own = await seed(source, { docs: { x: {}, y: {} } })
+    const theirs = await seed(source, { docs: { y: {}, z: {} } })
+    await mount(source, { from: own.get('')!, to: theirs.get('')! })
+    expect(await agrees(own.get('')!, [])).toEqual({ docs: 3 })
+  })
+
+  it('counts a link renamed in a higher layer once, by its higher name (FR-013)', async () => {
+    const tree = await seed(source, { a: { docs: {} } })
+    const higher = await holding('new')
+    const lower = await addSpot(source)
+    await relink(lower, 'old', higher, 'new')
+    await mount(source, { from: tree.get('a/docs')!, to: higher, order: 0 })
+    await mount(source, { from: tree.get('a/docs')!, to: lower, order: 1 })
+    expect(await agrees(tree.get('')!, ['a'])).toEqual({ docs: 1 })
+  })
+
+  it('counts a renamed link that takes a sibling’s name in a lower layer as its own', async () => {
+    const tree = await seed(source, { a: { docs: {} } })
+    const higher = await holding('x', 'y')
+    const lower = await addSpot(source)
+    await relink(lower, 'x', higher, 'y')
+    await mount(source, { from: tree.get('a/docs')!, to: higher, order: 0 })
+    await mount(source, { from: tree.get('a/docs')!, to: lower, order: 1 })
+    expect(await agrees(tree.get('')!, ['a'])).toEqual({ docs: 2 })
+  })
+
+  it('finishes counting a child whose layers mount it back', async () => {
+    const tree = await seed(source, { a: { docs: { x: {} } } })
+    const layer = await holding('y')
+    await mount(source, { from: tree.get('a/docs')!, to: layer })
+    await mount(source, { from: layer, to: tree.get('a/docs')! })
+    expect(await agrees(tree.get('')!, ['a'])).toEqual({ docs: 2 })
+  })
+
+  it('counts layers only as deep as the listing follows them', async () => {
+    const tree = await seed(source, { a: { docs: {} } })
+    let below = tree.get('a/docs')!
+    for(const name of ['one', 'two', 'three']) {
+      const layer = await holding(name)
+      await mount(source, { from: below, to: layer })
+      below = layer
+    }
+    const at = (path: Array<string>) => listed({ source, from: source.V(tree.get('')!), path, maxDepth: 2 })
+    const { children: [docs] } = await at(['a'])
+    expect(docs.childCount).toBe(2)
+    expect((await at(['a', 'docs'])).children).toHaveLength(2)
+  })
+
+  it('counts a child that only a layer of the listed Spot holds', async () => {
+    const tree = await seed(source, { a: {} })
+    const layer = await seed(source, { docs: { m: {}, n: {} } })
+    await mount(source, { from: tree.get('a')!, to: layer.get('')! })
+    expect(await agrees(tree.get('')!, ['a'])).toEqual({ docs: 2 })
   })
 })
 
@@ -383,6 +515,7 @@ describe('mounted links (FR-012, FR-013)', () => {
       parents: [image],
       contents: [],
       container: true,
+      childCount: 2,
     }])
     expect(await names(b.root, ['image', 'hats'])).toEqual(['bowler', 'top'])
     expect(await names(s.root, ['image'])).toEqual(['hatz'])

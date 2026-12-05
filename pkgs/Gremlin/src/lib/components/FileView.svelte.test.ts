@@ -121,7 +121,7 @@ describe('which side of a Spot the breadcrumbs show', () => {
   const both = {
     layers: [1],
     contents: [picture('bafyCover'), picture('bafyBack')],
-    children: [{ name: 'notes', ids: [3], parents: [2], contents: [], container: true }],
+    children: [{ name: 'notes', ids: [3], parents: [2], contents: [], container: true, childCount: 1 }],
   }
 
   beforeEach(() => {

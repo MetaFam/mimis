@@ -44,13 +44,18 @@ export interface Child {
   moved?: string
 }
 
-export interface Listing {
+/** A listed child, with how many entries its own listing shows. */
+export interface Listed extends Child {
+  childCount: number
+}
+
+export interface Listing<C extends Child = Child> {
   /** The Spots the path resolves to with their mounted layers. */
   layers: Array<Id>
   /** `Content` of the cursor & its mounted layers, merged, best first. */
   contents: Array<Content>
   /** Spots reached by `CONTAINS` from the cursor or its layers. */
-  children: Array<Child>
+  children: Array<C>
 }
 
 /**
@@ -235,8 +240,9 @@ const movedLink = () => (
 const childrenOf = () => (
   __.outE('CONTAINS', 'MOUNT')
   .has('path')
-  .project('edge', 'uuid', 'order', 'name', 'id', 'moved', 'container', 'contents')
+  .project('edge', 'label', 'uuid', 'order', 'name', 'id', 'moved', 'container', 'contents')
   .by(__.id())
+  .by(__.label())
   .by(__.values('uuid').fold())
   .by(__.values('order').fold())
   .by('path')
@@ -244,6 +250,18 @@ const childrenOf = () => (
   .by(movedLink())
   .by(__.inV().outE('CONTAINS', 'MOUNT').limit(1).count())
   .by(__.inV().flatMap(contentsOf()))
+  .fold()
+)
+
+/** A layer’s links, as `childrenOf()` gives them, without their targets. */
+const linksOf = () => (
+  __.outE('CONTAINS', 'MOUNT')
+  .has('path')
+  .project('edge', 'uuid', 'order', 'name')
+  .by(__.id())
+  .by(__.values('uuid').fold())
+  .by(__.values('order').fold())
+  .by('path')
   .fold()
 )
 
@@ -354,6 +372,47 @@ export async function resolveSpots(
 }
 
 /**
+ * A row for each of `ids` & each layer it mounts: its start, its id,
+ * & its key relative to the start, with `by`’s projections.
+ */
+const walk = (
+  { source, ids, maxDepth, by }:
+  {
+    source: GraphTraversalSource
+    ids: Array<Id>
+    maxDepth: number
+    by: Record<string, GraphTraversal>
+  },
+) => {
+  let rows = (
+    withMounts({ traversal: source.V(...ids).as('start'), label: 'cursor', maxDepth })
+    .project('start', 'id', 'key', ...Object.keys(by))
+    .by(__.select('start').id())
+    .by(__.id())
+    .by(precedence())
+  )
+  for(const step of Object.values(by)) rows = rows.by(step)
+  return rows.toList() as Promise<Array<Map_>>
+}
+
+/**
+ * `walk()`’s rows of `starts`, keyed after their start, & `own` only
+ * for a start’s own layer. Rows of other starts are left out.
+ */
+const keyedAfter = (rows: Array<Map_>, starts: Map<Id, Located>) => (
+  rows.flatMap((row) => {
+    const start = starts.get(row.get('start') as Id)
+    if(!start) return []
+    const relative = row.get('key') as Key
+    const keyed = new Map(row)
+    keyed.set('key', [...start.key, ...relative])
+    keyed.set('own', start.own && relative.length === 0)
+    keyed.delete('start')
+    return [keyed]
+  })
+)
+
+/**
  * Each of `starts` & the layers it mounts, with its own `Content`s &
  * children, keyed after its start.
  */
@@ -363,28 +422,13 @@ export async function layerRows(
 ): Promise<Rows> {
   if(starts.length === 0) return []
   const known = new Map(starts.map((start) => [start.id, start]))
-  const rows = await (
-    withMounts({
-      traversal: source.V(...known.keys()).as('start'),
-      label: 'cursor',
-      maxDepth,
-    })
-    .project('start', 'id', 'key', 'contents', 'children')
-    .by(__.select('start').id())
-    .by(__.id())
-    .by(precedence())
-    .by(contentsOf())
-    .by(childrenOf())
-    .toList()
-  ) as Array<Map_>
-  for(const row of rows) {
-    const start = known.get(row.get('start') as Id)!
-    const relative = row.get('key') as Key
-    row.set('key', [...start.key, ...relative])
-    row.set('own', start.own && relative.length === 0)
-    row.delete('start')
-  }
-  return rows as Rows
+  const rows = await walk({
+    source,
+    ids: [...known.keys()],
+    maxDepth,
+    by: { contents: contentsOf(), children: childrenOf() },
+  })
+  return keyedAfter(rows, known) as Rows
 }
 
 /**
@@ -399,9 +443,42 @@ export async function listingAt(
     path: Array<string>
     maxDepth?: number
   },
-) {
+): Promise<Listing<Listed>> {
   const starts = await resolveSpots({ source, from, path, maxDepth })
-  return assembleListing(await layerRows({ source, starts, maxDepth }))
+  const rows = await layerRows({ source, starts, maxDepth })
+  const listing = assembleListing(rows)
+  const counts = await childCounts({ source, links: visibleLinks(rows), maxDepth })
+  return {
+    ...listing,
+    children: listing.children.map((child) => (
+      { ...child, childCount: counts.get(child.name)! }
+    )),
+  }
+}
+
+interface Linked {
+  id: Id
+  key: Key
+  links: Array<Row<LinkRow>>
+}
+
+/**
+ * How many entries each name’s own listing shows. A child’s layers are
+ * keyed after its own starts, since a layer two children share ranks
+ * differently under each.
+ */
+async function childCounts(
+  { source, links, maxDepth }:
+  { source: GraphTraversalSource, links: Array<VisibleLink>, maxDepth: number },
+) {
+  const ids = [...new Set(links.map(({ id }) => id))]
+  const rows = ids.length === 0 ? [] : await walk({ source, ids, maxDepth, by: { links: linksOf() } })
+  return new Map([...Map.groupBy(links, ({ name }) => name)].map(([name, held]) => {
+    const starts = new Map(best(held.map(({ located }) => located)).map((start) => [start.id, start]))
+    const layers = layersOf(keyedAfter(rows, starts) as Array<Row<Linked>>)
+    const names = new Set([...shown(layers, ({ links }) => links)].map(({ link }) => link.name))
+    return [name, names.size]
+  }))
 }
 
 type Row<T> = Map<keyof T, unknown>
@@ -412,6 +489,7 @@ interface Layer {
   contents: Array<Map<string, unknown>>
   children: Array<Row<{
     edge: unknown
+    label: string
     uuid: Array<string>
     order: Array<number>
     name: string
@@ -428,12 +506,12 @@ const fromRow = <T>(row: Row<T>) => (
 
 export type Rows = Array<Row<Layer>>
 
-/** `layerRows()`’s rows, once each, highest precedence first. */
-const layersOf = (rows: Rows) => {
+/** Keyed rows’ layers, once each, highest precedence first. */
+const layersOf = <T extends { id: Id, key: Key }>(rows: Array<Row<T>>) => {
   const seen = new Set<Id>()
   return (
     rows
-    .map((row) => fromRow<Layer>(row))
+    .map((row) => fromRow<T>(row))
     .sort((a, b) => compareKeys(a.key, b.key))
     .filter(({ id }) => {
       if(seen.has(id)) return false
@@ -459,21 +537,34 @@ export interface VisibleLink {
   layer: Id
   /** Whether `layer` is in the user’s own tree, by `CONTAINS` alone. */
   own: boolean
+  /** Its target, as `resolveSpots()` would locate it, a step on. */
+  located: Located
   moved: boolean
   container: boolean
   contents: Array<Content>
 }
 
-/** The links of `rows`’ layers a listing shows, highest layer first. */
-export function visibleLinks(rows: Rows) {
+interface LinkRow {
+  edge: unknown
+  uuid: Array<string>
+  order: Array<number>
+  name: string
+}
+
+/**
+ * The links of `layers`, highest precedence first, that a listing
+ * shows: of each uuid, its highest layer’s (FR-013).
+ */
+function* shown<T extends { id: Id }, L extends LinkRow>(
+  layers: Array<T>,
+  linksOf: (layer: T) => Array<Row<L>>,
+) {
   const listed = new Set<string>()
-  const links: Array<VisibleLink> = []
-  for(const layer of layersOf(rows)) {
+  for(const layer of layers) {
     const held = new Set<string>()
-    for(const row of layer.children) {
-      const {
-        edge, uuid: [uuid], order, name, id, moved, container, contents,
-      } = fromRow(row)
+    for(const row of linksOf(layer)) {
+      const link = fromRow(row)
+      const { edge, uuid: [uuid], order } = link
       if(order.length > 0) {
         throw new Error(`MOUNT ${edgeId(edge)} is both a link & a layer.`)
       }
@@ -485,20 +576,29 @@ export function visibleLinks(rows: Rows) {
         if(listed.has(uuid)) continue
         listed.add(uuid)
       }
-      links.push({
-        edge: edgeId(edge),
-        ...(uuid == null ? {} : { uuid }),
-        name,
-        id,
-        layer: layer.id,
-        own: layer.own,
-        moved: Number(moved) > 0,
-        container: Number(container) > 0,
-        contents: rankedContents(contents, id),
-      })
+      yield { layer, link, uuid }
     }
   }
-  return links
+}
+
+/** The links of `rows`’ layers a listing shows, highest layer first. */
+export function visibleLinks(rows: Rows) {
+  return [...shown(layersOf(rows), ({ children }) => children)].map(
+    ({ layer, link: { edge, label, name, id, moved, container, contents }, uuid }): VisibleLink => ({
+      edge: edgeId(edge),
+      ...(uuid == null ? {} : { uuid }),
+      name,
+      id,
+      layer: layer.id,
+      own: layer.own,
+      located: {
+        id, key: [...layer.key, SEGMENT], own: layer.own && label === 'CONTAINS',
+      },
+      moved: Number(moved) > 0,
+      container: Number(container) > 0,
+      contents: rankedContents(contents, id),
+    })
+  )
 }
 
 /**

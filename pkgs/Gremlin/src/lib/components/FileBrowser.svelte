@@ -18,7 +18,7 @@
   import { partsOf } from '#lib/search.js'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
   import {
-    CONTENTS, SPOTS, queryOf, screenOf, visible, type View,
+    CONTENTS, SPOTS, queryOf, screenOf, type View,
   } from '#lib/views.js'
 
   let {
@@ -176,16 +176,19 @@
   }
 
   function tileFor(
-    { name, ids: [id], parents: [from], contents, container, moved }: Child
+    { name, ids: [id], parents: [from], contents, container, moved, childCount }: Child
   ) {
     const best = contents.at(0)
     const type = best?.type as KnownTypes
     const cid = best?.cid
-    const [src, alt] = ((visible(type) && cid != null) ? (
-      [toHTTP({ cid }), name]
-    ) : (
-      iconFor(type))
-    )
+    const { src, alt } = (() => {
+      const { icon, glyph, displayable } = iconFor(type)
+      if(displayable && cid) {
+        return { src: icon ?? toHTTP({ cid }), alt: name }
+      } else {
+        return { src: icon, alt: glyph }
+      }
+    })()
     // Files dropped on a folder go into it, & on a file, onto it (FR-018).
     const placement: Placement = (container || best == null) ? 'nest' : 'version'
     return {
@@ -195,6 +198,7 @@
       cid,
       size: contents[0]?.size ?? null,
       choices: contents.length,
+      childCount,
       src,
       alt,
       type,
@@ -278,13 +282,15 @@
                 <th scope="col"><span class="hidden">Icon</span></th>
                 <th scope="col">Name</th>
                 <th scope="col">Type</th>
-                <th scope="col">Choices</th>
-                <th scope="col">Size</th>
+                <th class="count" scope="col">Choices</th>
+                <th class="count" scope="col">Children</th>
+                <th class="count" scope="col">Size</th>
               </tr>
             </thead>
             <tbody>
               {#each tiles as {
-                name, id, from, choices, size, src, alt, type, moved, placement, editable,
+                name, id, from, choices, childCount, size, src, alt, type, moved, placement,
+                editable,
               } (name)}
                 {@const { target } = dropGenerator({
                   path: () => [...path, name],
@@ -322,6 +328,7 @@
                     >⚠</b>{/if}</td>
                   <td class="type">{type ?? 'folder'}</td>
                   <td class="count">{choices}</td>
+                  <td class="count">{childCount}</td>
                   <td class="count">{size == null ? '' : sizeOf(size)}</td>
                 </tr>
               {/each}
@@ -578,6 +585,16 @@
         padding: 0.25em 0.5em;
         text-align: start;
         border-bottom: 1px solid #9994;
+      }
+
+      & :is(th, td):nth-of-type(4) {
+        width: 6ch;
+      }
+      & :is(th, td):nth-of-type(5) {
+        width: 8ch;
+      }
+      & :is(th, td):nth-of-type(6) {
+        width: 11ch;
       }
 
       & .icon {

@@ -6,7 +6,7 @@ const content = (uuid: string): Content => ({
   id: uuid, uuid, cid: `bafy${uuid}`, type: 'image/png', size: 1, spot: 1, versions: 1,
 })
 const child = (name: string): Child => ({
-  name, ids: [2], parents: [1], contents: [], container: true,
+  name, ids: [2], parents: [1], contents: [], container: true, childCount: 1,
 })
 const params = (query: string) => new URLSearchParams(query)
 

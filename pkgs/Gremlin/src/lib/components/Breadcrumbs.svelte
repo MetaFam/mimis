@@ -5,7 +5,7 @@
   import { dropGenerator, navigateOnClick, toHTTP } from '#lib'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
   import {
-    CONTENTS, SPOTS, screenOf, visible, type View,
+    CONTENTS, SPOTS, screenOf, type View,
   } from '#lib/views.js'
   import root from '#assets/root.svg'
 
@@ -25,9 +25,10 @@
   let renaming = $state<Array<string> | null>(null)
 
   /** A thumbnail of the best Content, if it shows, or its type’s icon. */
-  const iconOf = ({ type, cid }: Listing['contents'][number]) => (
-    visible(type) ? [toHTTP({ cid }), ''] : iconFor(type as KnownTypes)
-  )
+  const iconOf = ({ type, cid }: Listing['contents'][number]) => {
+    const { icon, glyph, displayable } = iconFor(type as KnownTypes)
+    return displayable ? [toHTTP({ cid }), glyph] : [icon, glyph]
+  }
 
   const theContents = (count: number, name: string) => (
     `${count === 1 ? 'the Content' : `the ${count} Contents`} of “${name}”`
@@ -100,7 +101,9 @@
   />
 {/if}
 
-{#snippet facet({ contents, children }: Listing, name: string, inContents: boolean)}
+{#snippet facet(
+  { contents, children }: Listing, name: string, inContents: boolean
+)}
   {@const [icon, glyph] = iconOf(contents[0])}
   {@const count = contents.length}
   {@const these = theContents(count, name)}
@@ -112,7 +115,7 @@
     <button
       class="facet"
       aria-pressed={inContents}
-      title={inContents ? `Showing ${these}; show what it contains` : `Show ${these}`}
+      title={inContents ? `Showing ${these}; contain` : `Show ${these}`}
       onclick={() => view = inContents ? SPOTS : CONTENTS}
     >
       <img src={icon} alt={glyph}/>{#if count > 1}{count}{/if}
