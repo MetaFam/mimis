@@ -133,20 +133,20 @@ The first node acts to contextualize the graph segments. It is a CBOR object con
 
 ```js
 Update {
+  author: ETHAddy,            // the publisher’s address, lowercase
   device: UUID,               // uuid identifying the device
   sequence: number,           // count of updates from this user on this device
-  spots: MerkleSearchTree,    // tree of uuid → updated Spot cid
-  contents: MerkleSearchTree, // tree of uuid → updated Contents cid
+  spots: MerkleSearchTree,    // tree of uuid → updated Spot cid; the only index
   previous?: CID,             // cid of the prior Update from this device
-  signature: ETHSig,          // over: device, sequence, spots, contents, & previous
+  signature: ETHSig,          // over: author, device, sequence, spots, & previous
   createdAt: string,          // creation time of the update
   comment?: string,           // optional description of the update
 }
 ```
 
-`spots` & `contents` contain the meat of the update. When `Spot`s are being added to the Update, they *must* be connected in some way into the graph, either from a previous addition, or via a connection in this update.
+`spots` contains the meat of the update. When `Spot`s are being added to the Update, they *must* be connected in some way into the graph, either from a previous addition, or via a connection in this update. `Content`s have no index of their own: each is reached through a `Spot` holding it, whose `contents` entry links the `Content`’s version.
 
-The `User` an Update should be assigned to is derived by analyzing the signature. An Ethereum account that performed a signature can be derived from the signature & the input that was signed.
+The `User` an Update should be assigned to is its `author`. Recovering the address that made the signature only checks something because `author` is signed: an altered Update recovers some other address, which doesn’t match.
 
 ### Spot Nodes
 
@@ -165,13 +165,13 @@ Spot {
     | {tombstone: UUID}
   >
   contents?: Array<
-    {uuid: UUID, order: number, type: string}
+    {uuid: UUID, after?: UUID, type: string, target: CID}
     | {tombstone: UUID}
   >
 }
 ```
 
-If the mount is within this user's tree, no `creator` is needed.
+If the mount is within this user's tree, no `creator` is needed. A `contents` entry's `target` is its `Content`'s version when the entry was written, so whenever a `Content` gets a new version, every `Spot` holding it gets one too.
 
 ### Content Nodes
 ```js
@@ -182,8 +182,14 @@ Content {
     {uuid: UUID, cid: CID, size: number, type: Mimetype}
     | {tombstone: UUID}
   >
+  mounts?: Array<
+    {target: UUID, spot: UUID, creator?: ETHAddy}
+    | {tombstone: UUID}
+  >
 }
 ```
+
+A proxy `Content` mounts another `Content` instead of holding `blobs`. Its `spot` names the `Spot` that held the target when the proxy was written, so a reader can find the target with one `spots` lookup per `Update` rather than walking the creator's tree. If the target has moved since, the reader falls back to a search.
 
 For example, if all the nodes in the previous `WRITES` graph were included in the Update, its structure would be something like:
 
@@ -192,9 +198,8 @@ For example, if all the nodes in the previous `WRITES` graph were included in th
 title: Update
 ---
 graph TD
-  U["Update<br/><ul><li>device</li><li>sequence</li><li>spots</li></li>contents</li><li>previous</li><li>timestamp</li><li>signature</li></ul>"]
+  U["Update<br/><ul><li>author</li><li>device</li><li>sequence</li><li>spots</li><li>previous</li><li>timestamp</li><li>signature</li></ul>"]
   U-->|spots| ST["Spots Table"]
-  U-->|contents| CT["Contents Table"]
   SP0[Spot<br/>uuid: <i>000…</i>]
   SP1[Spot<br/>uuid: <i>001…</i>]
   SP2[Spot<br/>uuid: <i>002…</i>]
@@ -217,9 +222,6 @@ graph TD
   ST-.->SP2
   ST-.->SP3
   ST-.->SP4
-  CT-.->CT1
-  CT-.->CT2
-  CT-.->CT3
 ```
 
 Updates are made public by broadcasting the author and CID via libp2p. Also, a simple Ethereum contract will contain a map of *`Address`* to a map of uint128 *`Device Id`* *(derived from a uuid)* to most recently recorded *`CID`*.
@@ -317,22 +319,23 @@ Contents {
 }
 ```
 
-Editing a representation writes a new `Contents` version & updates its entry in the `contents` table. No `Spot` changes.
+Editing a representation writes a new `Contents` version, & a new version of each `Spot` holding it, whose `contents` entry targets the new `Contents` version. That `Spot` gets an entry in the `spots` table. Its parents don't change.
 
 ```mermaid
 flowchart TD
-  U1["Update 1"] -->|spots| s1["spots table"]
-  U2["Update 2"] -->|spots| s1
-  U1 -->|contents| t1["contents table t1"]
-  U2 -->|contents| t2["contents table t2"]
+  U1["Update 1"] -->|spots| t1["spots table t1"]
+  U2["Update 2"] -->|spots| t2["spots table t2"]
 
   t1 --> n1["node u0 … u4"]
   t1 --> n2["node u5 … u9"]
   t2 --> n1
   t2 --> n2b["node′ u5 … u9"]
 
-  n2 --> c1["Contents u5 v1"]
-  n2b --> c2["Contents u5 v2"]
+  n2 --> s1["Spot u5 v1"]
+  n2b --> s2["Spot u5 v2"]
+  s2 -.->|previous| s1
+  s1 -->|contents target| c1["Contents c5 v1"]
+  s2 -->|contents target| c2["Contents c5 v2"]
   c2 -.->|previous| c1
   c1 -->|application/pdf| b1[("blob")]
   c2 -->|application/pdf| b2[("blob′")]
@@ -342,8 +345,8 @@ flowchart TD
   classDef new fill:#f6c28b,stroke:#b5651d,color:#000
   classDef shared fill:#e0e0e0,stroke:#777,color:#000
   classDef contents fill:#b6e3b6,stroke:#3a7d3a,color:#000
-  class U2,t2,n2b,b2 new
-  class U1,s1,t1,n1,n2,b1 shared
+  class U2,t2,n2b,s2,b2 new
+  class U1,t1,n1,n2,s1,b1 shared
   class c1,c2 contents
 ```
 
@@ -360,7 +363,7 @@ sequenceDiagram
 
   Note over C,I: /music/song
   C->>I: get Update
-  I-->>C: root u0, spots & contents tables
+  I-->>C: root u0, spots table
   loop for each of u0 (/), u1 (music), u4 (song)
     C->>I: walk spots table for uuid (~log n blocks, top levels cached)
     I-->>C: latest Spot version
@@ -369,8 +372,8 @@ sequenceDiagram
       I-->>C: older version or Rollup
     end
   end
-  C->>I: walk contents table for u4
-  I-->>C: Contents u4
+  C->>I: get u4's contents target
+  I-->>C: Contents of u4
   C->>I: get blob for audio/mpeg
 ```
 
@@ -415,24 +418,23 @@ There is no separate `Write Layer`. Selecting what to publish is a filter over t
 ### Publishing
 
 1. Select some or all of the `dirty` vertices. Those not selected stay `dirty` & without a `dot`, to be published by a later `Update`.
-2. The new dot is *(this device, `sequence` + 1)*. Encode each selected `Contents` in full, setting `previous` to its current `cid` & `dot` to the new dot, & insert it into the `contents` table.
+2. The new dot is *(this device, `sequence` + 1)*. Encode each selected `Contents` in full, setting `previous` to its current `cid` & `dot` to the new dot, & select every `Spot` holding it, so its `contents` entry can target the new version.
 3. Encode each selected `Spot` as a delta, or as a `Rollup` if the rules above call for one, giving the new dot to it & to every entry its edits wrote, & insert it into the `spots` table. Thaw any frozen `Spot`s that were edited.
-4. Drop `Contents` that no `Spot` references any more from the `contents` table.
-5. Increment the device's `sequence`, fill in `seen`, `previous`, & `timestamp`, & sign.
-6. Write the blocks to IPFS, pinning the `Update` recursively.
-7. Only then clear `dirty`, stamp the new dot on the published vertices & the entries they wrote, & update their `cid`s & the device's `Head`.
+4. Increment the device's `sequence`, fill in `seen`, `previous`, & `timestamp`, & sign.
+5. Write the blocks to IPFS, pinning the `Update` recursively.
+6. Only then clear `dirty`, stamp the new dot on the published vertices & the entries they wrote, & update their `cid`s & the device's `Head`.
 
-The work is proportional to what changed. Because CIDs are deterministic, a crash between 6 & 7 is recovered by publishing again, which reproduces the same blocks.
+The work is proportional to what changed. Because CIDs are deterministic, a crash between 5 & 6 is recovered by publishing again, which reproduces the same blocks.
 
 ### Processing Foreign Updates
 
-When an `Update` arrives, the `signature` is used to derive the Ethereum address, and the `device` GUID is used to find the `Head`.
+When an `Update` arrives, the address recovered from the `signature` must be its `author`, and the `device` GUID is used to find the `Head`.
 
 If the `sequence` is not above the `Head`'s, the `Update` is ignored. If the same `device` & `sequence` arrive with a different CID, the device has equivocated; the first one seen is kept & the conflict is flagged.
 
 Otherwise:
 
-1. Diff `spots` & `contents` against the `Head`'s. This yields exactly the UUIDs that changed.
+1. Diff `spots` against the `Head`'s. This yields exactly the `Spot` UUIDs that changed, & the changed `Contents` are those their `contents` entries target anew.
 2. For each changed UUID that Janus Graph has already fetched, follow `previous` back to the version it has, or to a `Rollup`. Add a vertex for each new version, linked by `PREVIOUS` edges into the existing chain, & merge them (see **Merging**). The result becomes the head.
 3. Move incoming edges to each new head according to their policy, & record pending versions for `demand` mounts.
 4. Changed UUIDs that were never fetched just have their `Stub`'s `cid` updated.
@@ -650,21 +652,21 @@ The history of something deleted first requires finding the last `Update` that s
 
 | Document | Fields | Links |
 | --- | --- | --- |
-| `Update` | • `device` GUID | • `spots` to the `Spot` table |
-| | • `sequence` number | • `contents` to the `Contents` table |
-| | • `root` UUID | • `previous` to `Update` |
+| `Update` | • `author` address | • `spots` to the `Spot` table |
+| | • `device` GUID | • `previous` to `Update` |
+| | • `sequence` number | |
+| | • `root` UUID | |
 | | • `seen` version vector | |
 | | • creation `timestamp` | |
 | | • EIP-712 `signature` | |
 | `Spot` table | • *`uuid`* → *`cid`* entries | • to `Spot`s |
-| `Contents` table | • *`uuid`* → *`cid`* entries | • to `Contents` |
 | `Spot` *(delta or `Rollup`)* | • `uuid` | • `contains` to `Spot`s, when by CID |
 | | • `dot` | • `previous`s to `Spot`s |
 | | • `depth` | |
 | | • `contains` by UUID | |
 | | • `mounts` | |
 | | • `masks` | |
-| | • `contents` UUID | |
+| | • `contents` UUID | • `contents` to `Contents` |
 | | • `mergedInto` UUID | |
 | `Contents` | • `uuid` | • `representations` to `Blob`s |
 | | • `dot` | • `previous`s to `Contents` |
@@ -676,7 +678,7 @@ Initial work is focused on providing a proof of concept. Performance concerns wi
 
 *K*, the maximum delta chain length, trades storage against read cost & should be tuned with real usage.
 
-Listing a directory with the mimetypes of each child costs a `spots` table lookup & a `contents` table lookup per child linked by UUID. Sorting the children's UUIDs & walking each table once reduces this.
+Listing a directory with the mimetypes of each child costs a `spots` table lookup & a fetch of each `Contents` its child's `contents` entries target, per child linked by UUID. Sorting the children's UUIDs & walking the table once reduces this.
 
 `Spot`s that are no longer linked from anywhere should be dropped from the `spots` table. A full reachability pass is O(*n*) per publish, & reference counting leaks cycles of UUID links, so an incremental approach is needed. It must operate on the merged view, since a `Spot` unreachable in one device's graph may be reachable in another's.
 

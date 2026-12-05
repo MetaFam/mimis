@@ -6,7 +6,7 @@ import { getSessionAddress } from './auth.ts'
 
 const { driver, process } = gremlin
 const {
-  statics: __, merge: Merge, t: T, direction: Direction,
+  statics: __, merge: Merge, t: T, direction: Direction, P,
 } = process
 export type GraphTraversalSource = (
   InstanceType<typeof process.GraphTraversalSource>
@@ -213,14 +213,20 @@ export const layerOf = (address: string, source = g()) => (
 /**
  * The `INCLUDES.author` of each `User` whose tree holds `spot`, a Spot
  * or Content, by `CONTAINS` & `AS` alone, as opposed to through a mount.
+ * With `former`, also by those since removed but once published.
  */
 export async function ownersOf(
-  { source, spot }: { source: GraphTraversalSource, spot: Id },
+  { source, spot, former = false }:
+  { source: GraphTraversalSource, spot: Id, former?: boolean },
 ) {
+  const up = __.in_('CONTAINS', 'WRITES', 'AS')
   const users = await (
     source.V(spot)
     .hasLabel('Spot', 'Content')
-    .repeat(__.in_('CONTAINS', 'WRITES', 'AS').simplePath())
+    .repeat(
+      (former ? __.union(up, __.inE('REMOVED').has('kind', P.within('CONTAINS', 'AS')).outV()) : up)
+      .simplePath()
+    )
     .until(__.hasLabel('User'))
     .dedup()
     .project('id', 'authors')

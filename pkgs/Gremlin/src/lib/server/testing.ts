@@ -1,17 +1,17 @@
 import gremlin from 'gremlin'
 import * as dagCBOR from '@ipld/dag-cbor'
 import { v7 as uuidV7 } from 'uuid'
-import type { CID } from 'multiformats/cid'
+import { CID } from 'multiformats/cid'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import settings from '#lib/settings.svelte.js'
 import { splitName, typeForName } from '#lib/mimetypes.js'
 import { rank } from '#lib/rank.js'
 import { cidFor, MAX_BLOCK } from '#lib/updates.js'
 import type { Blocks } from '#lib/server/blocks.js'
-import { entriesOf, treeOf } from '#lib/server/changes.js'
+import { entriesOf, treeOf, type Fields } from '#lib/server/changes.js'
 import { hold } from '#lib/server/edits.js'
-import { byKey, type Tree as Snapshot } from '#lib/server/rebuild.js'
-import { edgeAt, edgeId, g, writeAll } from '#lib/server/janusgraph.js'
+import { byKey, type Content, type Tree as Snapshot } from '#lib/server/rebuild.js'
+import { edgeAt, edgeId, g, ownersOf, writeAll } from '#lib/server/janusgraph.js'
 
 const { statics: __, merge: Merge, t: T } = gremlin.process
 type GraphTraversalSource = (
@@ -350,6 +350,26 @@ export function memoryBlocks({ failPin = false } = {}) {
   } satisfies Blocks & Record<string, unknown>
 }
 
+/** The blocks in `blocks` reached from `from` by following links. */
+export async function reachable(
+  blocks: ReturnType<typeof memoryBlocks>, from: CID,
+) {
+  const seen = new Set<string>()
+  const visit = async (value: unknown): Promise<void> => {
+    const cid = CID.asCID(value)
+    if(cid) {
+      const key = cid.toString()
+      if(seen.has(key) || !blocks.store.has(key)) return
+      seen.add(key)
+      return visit(dagCBOR.decode(blocks.store.get(key)!))
+    }
+    if(value instanceof Uint8Array || value == null || typeof value !== 'object') return
+    for(const item of Object.values(value)) await visit(item)
+  }
+  await visit(from)
+  return seen
+}
+
 export const testAccount = () => privateKeyToAccount(generatePrivateKey())
 
 export const signUpdate = (
@@ -359,17 +379,45 @@ export const signUpdate = (
   account.signTypedData(typedData)
 )
 
+const blobsOf = (held: Array<Fields>) => (
+  held.flatMap((blob) => (
+    blob.kind === 'IS' ? [{
+      uuid: blob.uuid,
+      cid: blob.cid,
+      size: blob.size,
+      ...(blob.previous == null ? {} : { previous: blob.previous }),
+    }] : []
+  )).sort(byKey(({ uuid }) => uuid))
+)
+
 /**
  * The tree under `root` as the graph holds it, by `CONTAINS` alone,
- * in the shape `rebuild()` gives, to compare the two.
+ * in the shape `rebuild()` gives, to compare the two. A proxy shows
+ * its target’s representations if its owner is the root’s or one of
+ * `known`, whose heads `rebuild()` is given.
  */
 export async function snapshot(
-  { source, root }: { source: GraphTraversalSource, root: Id },
+  { source, root, known = [] }:
+  { source: GraphTraversalSource, root: Id, known?: Array<string> },
 ) {
   const { value } = await (
     source.V(root).in_('WRITES').inE('INCLUDES').values('author').next()
   )
-  const { spots, contents } = await treeOf({ source, address: value as string })
+  const address = value as string
+  const { spots, contents } = await treeOf({ source, address })
+  const proxies: Array<[Id, Content]> = []
+  const showsOf = async (proxy: Id, seen: Set<Id>): Promise<Content['blobs'] | undefined> => {
+    const [target] = await source.V(proxy).out('MOUNT').id().toList() as Array<Id>
+    const [holder] = await source.V(target).in_('AS').id().toList() as Array<Id>
+    if(seen.has(target) || holder == null) return undefined
+    const [owner] = await ownersOf({ source, spot: target })
+    if(owner !== address && !known.includes(owner)) return undefined
+    const held = (
+      (await entriesOf({ source, ids: [holder], address }))
+      .contents.get(target)!.entries.map(({ fields }) => fields)
+    )
+    return held.some(({ kind }) => kind === 'MOUNT') ? showsOf(target, new Set([...seen, target])) : blobsOf(held)
+  }
   const grow = (id: Id): Snapshot => {
     const tree: Snapshot = { contents: [], mounts: [], linked: [], children: {} }
     for(const { fields, to } of spots.get(id)!.entries) {
@@ -384,25 +432,21 @@ export async function snapshot(
       } else if(fields.kind === 'AS') {
         const content = contents.get(to)!
         const held = content.entries.map(({ fields }) => fields)
-        tree.contents.push({
+        const shown: Content = {
           uuid: fields.content,
           type: fields.type,
           ...(fields.after == null ? {} : { after: fields.after }),
-          blobs: held.flatMap((blob) => (
-            blob.kind === 'IS' ? [{
-              uuid: blob.uuid,
-              cid: blob.cid,
-              size: blob.size,
-              ...(blob.previous == null ? {} : { previous: blob.previous }),
-            }] : []
-          )).sort(byKey(({ uuid }) => uuid)),
+          blobs: blobsOf(held),
           mounts: held.flatMap((proxied) => (
             proxied.kind === 'MOUNT' ? [{
               target: proxied.target,
+              ...('spot' in proxied ? { spot: proxied.spot } : {}),
               ...(proxied.creator == null ? {} : { creator: proxied.creator }),
             }] : []
           )).sort(byKey(({ target }) => target)),
-        })
+        }
+        tree.contents.push(shown)
+        if(shown.mounts.length > 0) proxies.push([to, shown])
       }
     }
     tree.contents = rank(tree.contents)
@@ -410,5 +454,10 @@ export async function snapshot(
     tree.linked.sort(byKey(({ uuid }) => uuid))
     return tree
   }
-  return grow(root)
+  const tree = grow(root)
+  for(const [id, proxy] of proxies) {
+    const shows = await showsOf(id, new Set([id]))
+    if(shows) proxy.shows = shows
+  }
+  return tree
 }

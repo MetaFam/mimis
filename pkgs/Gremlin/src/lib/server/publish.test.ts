@@ -7,7 +7,7 @@ import { cidFor, MAX_BLOCK, validateUpdate } from '#lib/updates.js'
 import { list as mstEntries } from '#lib/mst.js'
 import { commit, prepare, type Prepared } from '#lib/server/publish.js'
 import { entriesOf, pendingSpots } from '#lib/server/changes.js'
-import { putRepresentation, retire } from '#lib/server/edits.js'
+import { arrange, proxy, putRepresentation, retire } from '#lib/server/edits.js'
 import { edgeId } from '#lib/server/janusgraph.js'
 import { listingAt } from '#lib/server/listing.js'
 import { relinkSpot } from '#lib/server/moves.js'
@@ -17,7 +17,7 @@ import {
 } from '#lib/server/renames.js'
 import { stageSpots } from '#lib/server/staging.js'
 import {
-  attach, link, addSpot, markPublished, memoryBlocks, mount, seedTree,
+  attach, link, addSpot, markPublished, memoryBlocks, mount, reachable, seedTree,
   seedUser, seedWide, signUpdate, snapshot, testAccount, transaction, type Id,
 } from '#lib/server/testing.js'
 
@@ -82,6 +82,9 @@ const uuidOf = async (id: Id) => (await source.V(id).values('uuid').next()).valu
 const linkTarget = (version: Version, path: string) => (
   (version.contains as Array<{ path: string, target: CID }>).find((entry) => entry.path === path)!.target
 )
+const holdingTarget = (version: Version, uuid: string) => (
+  (version.contents as Array<{ uuid: string, target: CID }>).find((entry) => entry.uuid === uuid)!.target
+)
 
 /** Every `cid`, `published`, & `staged` in the user’s tree. */
 const marks = async () => (
@@ -107,7 +110,8 @@ describe('a first publish (US1-1)', () => {
     const blocks = memoryBlocks()
     const { cid, sequence, update } = await publish({ blocks })
     expect(sequence).toBe(1)
-    expect(update).toMatchObject({ sequence: 1 })
+    expect(update).toMatchObject({ sequence: 1, author: address })
+    expect(update).not.toHaveProperty('contents')
     expect(update.previous).toBeUndefined()
 
     const spots = await mstEntries(update.spots, blocks)
@@ -115,18 +119,17 @@ describe('a first publish (US1-1)', () => {
     const rootVersion = await read(blocks, spots[0][1])
     expect(rootVersion).toMatchObject({ uuid: await uuidOf(root), root: true })
 
-    const contents = await mstEntries(update.contents, blocks)
     const content = ids.get('icon/hat/top.svg')!
-    expect(contents.map(([key]) => key)).toEqual([await uuidOf(content)])
-
     const icon = linkTarget(rootVersion, 'icon')
     const hat = linkTarget(await read(blocks, icon), 'hat')
     const top = linkTarget(await read(blocks, hat), 'top')
-    expect(await read(blocks, top)).toEqual({
+    const topVersion = await read(blocks, top)
+    expect(topVersion).toEqual({
       uuid: await uuidOf(ids.get('icon/hat/top')!),
-      contents: [{ uuid: await uuidOf(content), type: 'image/svg+xml' }],
+      contents: [{ uuid: await uuidOf(content), type: 'image/svg+xml', target: expect.any(CID) }],
     })
-    const contentVersion = await read(blocks, contents[0][1])
+    const target = holdingTarget(topVersion, await uuidOf(content))
+    const contentVersion = await read(blocks, target)
     expect(contentVersion).toEqual({
       uuid: await uuidOf(content),
       blobs: [{
@@ -138,7 +141,7 @@ describe('a first publish (US1-1)', () => {
     expect(await cidOf(ids.get('icon')!)).toBe(icon.toString())
     expect(await cidOf(ids.get('icon/hat')!)).toBe(hat.toString())
     expect(await cidOf(ids.get('icon/hat/top')!)).toBe(top.toString())
-    expect(await cidOf(content)).toBe(contents[0][1].toString())
+    expect(await cidOf(content)).toBe(target.toString())
     expect(await pendingSpots({ source, address })).toEqual([])
 
     expect(blocks.pins.has(cid)).toBe(true)
@@ -161,11 +164,20 @@ describe('a first publish (US1-1)', () => {
   it('stores every listed version', async () => {
     const blocks = memoryBlocks()
     const { update } = await publish({ blocks })
-    for(const tree of [update.spots, update.contents]) {
-      for(const [, version] of await mstEntries(tree, blocks)) {
-        expect(blocks.store.has(version.toString())).toBe(true)
-      }
+    for(const [, version] of await mstEntries(update.spots, blocks)) {
+      expect(blocks.store.has(version.toString())).toBe(true)
     }
+  })
+
+  it('reaches every stored block from the Update (FR-006, SC-002)', async () => {
+    const blocks = memoryBlocks()
+    await publish({ blocks })
+    await putRepresentation({
+      source, spot: ids.get('icon/hat/top')!, type: 'image/svg+xml', cid: await file('top2'), size: 2, now,
+    })
+    await stage(ids.get('icon/hat/top')!)
+    const { cid } = await publish({ blocks })
+    expect([...await reachable(blocks, CID.parse(cid))].sort()).toEqual([...blocks.store.keys()].sort())
   })
 
   it('leaves every listing as it was (US1-6, SC-003)', async () => {
@@ -196,7 +208,10 @@ describe('a first publish (US1-1)', () => {
     const hatV2 = await read(blocks, spots[0][1])
     expect((hatV2.previous as CID).toString()).toBe(hatV1)
     expect((hatV2.contains as Array<{ path: string }>).map(({ path }) => path)).toEqual(['fedora'])
-    expect(await read(blocks, linkTarget(hatV2, 'fedora'))).toMatchObject({ uuid: await uuidOf(added.get('fedora')!) })
+    const fedora = await read(blocks, linkTarget(hatV2, 'fedora'))
+    expect(fedora).toMatchObject({ uuid: await uuidOf(added.get('fedora')!) })
+    const svg = await uuidOf(added.get('fedora.svg')!)
+    expect(await read(blocks, holdingTarget(fedora, svg))).toMatchObject({ uuid: svg })
     expect(await cidOf(root)).toBe(rootV1)
     expect(await cidOf(ids.get('icon')!)).toBe(iconV1)
   })
@@ -274,24 +289,35 @@ describe('changes made during a publish (FR-015)', () => {
   })
 })
 
-describe('one file in a big tree (SC-004)', () => {
-  it('publishes one Content version & no Spot version', { timeout: 300_000 }, async () => {
+describe('one file in a big tree (SC-003)', () => {
+  it('publishes one Content version, one Spot version, & one index entry', { timeout: 300_000 }, async () => {
     const ids = await seedTree(source, { root, tree: { big: {}, icon: { 'top.svg': { file: await file('v1') } } } })
     await seedWide(source, { under: ids.get('big')!, names: Array.from({ length: 10_000 }, (_, i) => `n${i}`) })
     const all = await source.V(root).emit().repeat(__.out('CONTAINS')).id().toList() as Array<Id>
     expect(all).toHaveLength(10_004)
     await markPublished(source, { ids: all, address })
-    const cids = async () => source.V(...all.slice(0, 500)).values('cid').toList()
+    const [top, svg] = [ids.get('icon/top')!, ids.get('icon/top.svg')!]
+    const others = all.filter((id) => id !== top).slice(0, 500)
+    const cids = async () => source.V(...others).values('cid').toList()
     const before = await cids()
+    const [topBefore, svgBefore] = [await cidOf(top), await cidOf(svg)]
 
-    await putRepresentation({ source, spot: ids.get('icon/top')!, type: 'image/svg+xml', cid: await file('v2'), size: 2, now })
-    await stage(ids.get('icon/top')!)
+    await putRepresentation({ source, spot: top, type: 'image/svg+xml', cid: await file('v2'), size: 2, now })
+    await stage(top)
     const blocks = memoryBlocks()
-    const { update } = await publish({ blocks })
-    expect(await mstEntries(update.spots, blocks)).toEqual([])
-    const contents = await mstEntries(update.contents, blocks)
-    expect(contents.map(([key]) => key)).toEqual([await uuidOf(ids.get('icon/top.svg')!)])
-    const version = await read(blocks, contents[0][1])
+    const { update, ready } = await publish({ blocks })
+    expect(ready.counts).toEqual({ spots: 1, contents: 1 })
+    const spots = await mstEntries(update.spots, blocks)
+    expect(spots.map(([key]) => key)).toEqual([await uuidOf(top)])
+    const spotVersion = await read(blocks, spots[0][1])
+    expect(spotVersion).toEqual({
+      uuid: await uuidOf(top),
+      previous: CID.parse(topBefore!),
+      contents: [{ uuid: await uuidOf(svg), type: 'image/svg+xml', target: expect.any(CID) }],
+    })
+    const target = holdingTarget(spotVersion, await uuidOf(svg))
+    const version = await read(blocks, target)
+    expect((version.previous as CID).toString()).toBe(svgBefore)
     const v1 = await file('v1')
     const [{ key: replaced }] = (await entriesOf({ source, ids: [ids.get('icon/top')!], address }))
     .contents.get(ids.get('icon/top.svg')!)!.entries.filter(({ fields }) => (
@@ -301,6 +327,70 @@ describe('one file in a big tree (SC-004)', () => {
       expect.objectContaining({ cid: CID.parse(await file('v2')), previous: replaced }),
     ])
     expect(await cids()).toEqual(before)
+    expect(await cidOf(top)).toBe(spots[0][1].toString())
+    expect(await cidOf(svg)).toBe(target.toString())
+  })
+})
+
+describe('Contents through their Spots (010)', () => {
+  let ids: Map<string, Id>
+  let blocks: Blocks
+  beforeEach(async () => {
+    ids = await seedTree(source, {
+      root,
+      tree: { pic: { 'pic.svg': { file: await file('svg') }, 'pic.png': { file: await file('png') } }, b: {} },
+    })
+    await stageAll()
+    blocks = memoryBlocks()
+    await publish({ blocks })
+  })
+
+  it('republishes a re-ranked holding with its current Content version', async () => {
+    const pic = ids.get('pic/pic')!
+    const held = [ids.get('pic/pic.svg')!, ids.get('pic/pic.png')!]
+    const before = await Promise.all(held.map(cidOf))
+    const order = await Promise.all(held.map(uuidOf))
+    const ranked = (await source.V(pic).outE('AS').has('after').count().next()).value === 1
+    expect(ranked).toBe(true)
+    await arrange({ source, spot: pic, order: [...order].reverse() })
+    await stage(pic)
+    const { ready } = await publish({ blocks })
+    expect(ready.counts).toEqual({ spots: 1, contents: 0 })
+    expect(await Promise.all(held.map(cidOf))).toEqual(before)
+    const version = await read(blocks, (await cidOf(pic))!)
+    const entries = version.contents as Array<{ uuid: string, target: CID }>
+    expect(entries.length).toBeGreaterThan(0)
+    for(const { uuid, target } of entries) {
+      expect(target.toString()).toBe(before[order.indexOf(uuid)])
+    }
+  })
+
+  it('publishes a proxy with its target’s holding Spot', async () => {
+    const target = ids.get('pic/pic.svg')!
+    const { uuid } = await proxy({ source, spot: ids.get('b')!, target, now })
+    await stage(ids.get('b')!)
+    await publish({ blocks })
+    const b = await read(blocks, (await cidOf(ids.get('b')!))!)
+    expect(await read(blocks, holdingTarget(b, uuid))).toEqual({
+      uuid, mounts: [{ target: await uuidOf(target), spot: await uuidOf(ids.get('pic/pic')!) }],
+    })
+  })
+
+  it('still publishes a proxy once its target is released, which readers can’t resolve', async () => {
+    const target = ids.get('pic/pic.svg')!
+    const pic = ids.get('pic/pic')!
+    const { uuid } = await proxy({ source, spot: ids.get('b')!, target, now })
+    await stage(ids.get('b')!)
+    await publish({ blocks })
+    await retire({ source, edge: edgeId((await source.V(pic).outE('AS').where(__.inV().hasId(target)).id().next()).value), now })
+    await stage(pic)
+    const { update, cid } = await publish({ blocks })
+    expect(update.spots).toBeDefined()
+    const tree = await rebuild({ head: CID.parse(cid), blocks })
+    const proxied = tree.children.b.contents.find((content) => content.uuid === uuid)!
+    expect(proxied.mounts).toEqual([{ target: await uuidOf(target), spot: await uuidOf(pic) }])
+    expect(proxied).not.toHaveProperty('shows')
+    expect(tree.children.pic.children.pic.contents.map(({ uuid }) => uuid)).not.toContain(await uuidOf(target))
   })
 })
 
@@ -517,11 +607,13 @@ describe('removals', () => {
   it('publishes a removed Content as a tombstone, & no Content version (US3-2)', async () => {
     const png = ids.get('pic/pic.png')!
     const edge = edgeId((await source.V(ids.get('pic/pic')!).outE('AS').where(__.inV().hasId(png)).id().next()).value)
+    const before = await cidOf(png)
     await retire({ source, edge, now })
     await stage(ids.get('pic/pic')!)
     const { update } = await publish({ blocks })
     expect((await versionOf(ids.get('pic/pic')!)).contents).toEqual([{ tombstone: await uuidOf(png) }])
-    expect(await mstEntries(update.contents, blocks)).toEqual([])
+    expect(update).not.toHaveProperty('contents')
+    expect(await cidOf(png)).toBe(before)
   })
 
   it('publishes a removed mount as a tombstone keyed by its target (US3-3)', async () => {

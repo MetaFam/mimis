@@ -99,11 +99,17 @@ export async function select(
   }
 
   const incoming = new Map<Id, Array<{ from: SpotState, entry: Entry }>>()
+  const holdings = new Map<Id, Array<{ from: SpotState, entry: Entry }>>()
   for(const from of spots.values()) {
     for(const entry of from.entries) {
-      if(entry.kind !== 'CONTAINS') continue
-      if(!incoming.has(entry.to)) incoming.set(entry.to, [])
-      incoming.get(entry.to)!.push({ from, entry })
+      const by = (
+        entry.kind === 'CONTAINS' ? incoming
+        : entry.kind === 'AS' ? holdings
+        : null
+      )
+      if(!by) continue
+      if(!by.has(entry.to)) by.set(entry.to, [])
+      by.get(entry.to)!.push({ from, entry })
     }
   }
 
@@ -179,7 +185,14 @@ export async function select(
 
   while(queue.length > 0) {
     const selected = queue.shift()!
-    if(!spots.has(selected.id)) continue
+    if(chosen.contents.get(selected.id) === selected) {
+      // A Content’s new version is reachable only through its holders’
+      // entries, so they republish them, even unchanged.
+      for(const { from, entry } of holdings.get(selected.id) ?? []) {
+        take({ holder: from, kind: 'spots', reason: 'connect', entries: [entry], markers: [] })
+      }
+      continue
+    }
     connect(selected)
     pair(selected)
     for(const { kind, to } of selected.entries) {

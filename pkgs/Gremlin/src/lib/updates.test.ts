@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import * as dagCBOR from '@ipld/dag-cbor'
 import { v7 as uuidV7 } from 'uuid'
 import { hashTypedData, hexToBytes } from 'viem'
-import type { CID } from 'multiformats/cid'
+import { CID } from 'multiformats/cid'
 import {
   authorOf, cidFor, digestOf, encodeContent, encodeSpot, encodeUpdate,
-  MAX_BLOCK, typedDataFor, validateUpdate,
+  MalformedUpdate, MAX_BLOCK, typedDataFor, validateUpdate,
   type Signed, type Update,
 } from '#lib/updates.js'
 import { testAccount } from '#lib/server/testing.js'
@@ -51,8 +51,8 @@ describe('encodeSpot', () => {
     ))
     const first = uuidV7()
     const contents = [
-      { uuid: first, type: 'text/plain' },
-      { uuid: uuidV7(), type: 'text/plain', after: first },
+      { uuid: first, type: 'text/plain', target },
+      { uuid: uuidV7(), type: 'text/plain', after: first, target },
     ]
     const uuid = uuidV7()
     const [a] = await encodeSpot({ uuid, contains, contents })
@@ -89,11 +89,20 @@ describe('encodeSpot', () => {
     expect(paths.map(utf8)).toEqual(names.map(utf8))
   })
 
+  it('encodes a holding’s `target` as a link to its Content version', async () => {
+    const target = await cidOf({ content: 1 })
+    const [link] = await encodeSpot({
+      uuid: uuidV7(), contents: [{ uuid: uuidV7(), type: 'text/plain', target }],
+    })
+    const [entry] = decoded(link.bytes).contents as Array<{ target: unknown }>
+    expect(CID.asCID(entry.target)?.toString()).toBe(target.toString())
+  })
+
   it('throws on an entry & a tombstone with the same key', async () => {
     const uuid = uuidV7()
     await expect(encodeSpot({
       uuid: uuidV7(),
-      contents: [{ uuid, type: 'text/plain' }, { tombstone: uuid }],
+      contents: [{ uuid, type: 'text/plain', target: await cidOf({ c: 1 }) }, { tombstone: uuid }],
     }))
     .rejects.toThrow(`Two contents entries have the key “${uuid}”.`)
   })
@@ -121,6 +130,29 @@ describe('encodeSpot', () => {
       })
       expect(parts.flat()).toEqual(contains.map(({ uuid }) => uuid).sort())
       expect(parts[0].at(-1)! < parts[1][0]).toBe(true)
+      expect((decoded(links[1].bytes).previous as CID).toString())
+      .toBe(links[0].cid.toString())
+    })
+
+    it('splits 10,000 holdings into two blocks, each keeping its `target`', async () => {
+      const targets = await Promise.all(
+        Array.from({ length: 10_000 }, (_, i) => cidOf({ content: i }))
+      )
+      const contents = targets.map((target) => (
+        { uuid: uuidV7(), type: 'text/plain', target }
+      ))
+      const links = await encodeSpot({ uuid: uuidV7(), contents })
+      expect(links).toHaveLength(2)
+      const entries = links.flatMap(({ bytes }) => {
+        expect(bytes.length).toBeLessThanOrEqual(MAX_BLOCK)
+        return decoded(bytes).contents as Array<{ uuid: string, target: CID }>
+      })
+      expect(entries.map(({ uuid }) => uuid))
+      .toEqual(contents.map(({ uuid }) => uuid).sort())
+      const byUuid = new Map(contents.map(({ uuid, target }) => [uuid, target.toString()]))
+      for(const { uuid, target } of entries) {
+        expect(CID.asCID(target)?.toString()).toBe(byUuid.get(uuid))
+      }
       expect((decoded(links[1].bytes).previous as CID).toString())
       .toBe(links[0].cid.toString())
     })
@@ -185,16 +217,32 @@ describe('encodeContent', () => {
     expect(blobs).toEqual([expect.objectContaining({ uuid, previous: replaced })])
   })
 
-  it('encodes a proxy’s mount by target, & its creator, with no blobs', async () => {
-    const [target, gone] = [uuidV7(), uuidV7()]
+  it('encodes a proxy’s mount by target, its holding Spot, & its creator, with no blobs', async () => {
+    const [target, spot, gone] = [uuidV7(), uuidV7(), uuidV7()]
     const [link] = await encodeContent({
       uuid: uuidV7(),
-      mounts: [{ target, creator: '0xabc' }, { tombstone: gone }],
+      mounts: [{ target, spot, creator: '0xabc' }, { tombstone: gone }],
     })
     const version = decoded(link.bytes)
     expect(version.blobs).toBeUndefined()
     // v7 uuids made in turn sort in turn.
-    expect(version.mounts).toEqual([{ target, creator: '0xabc' }, { tombstone: gone }])
+    expect(version.mounts).toEqual([{ target, spot, creator: '0xabc' }, { tombstone: gone }])
+  })
+
+  it('splits a Content too large for one block into a chain, newest last', async () => {
+    const cid = await cidOf({ file: 1 })
+    const blobs = Array.from({ length: 12_000 }, () => (
+      { uuid: uuidV7(), cid, size: 1, type: 'text/plain' }
+    ))
+    const links = await encodeContent({ uuid: uuidV7(), blobs })
+    expect(links).toHaveLength(2)
+    expect(links.every(({ bytes }) => bytes.length <= MAX_BLOCK)).toBe(true)
+    expect((decoded(links[1].bytes).previous as CID).toString())
+    .toBe(links[0].cid.toString())
+    expect(links.flatMap(({ bytes }) => (
+      (decoded(bytes).blobs as Array<{ uuid: string }>).map(({ uuid }) => uuid)
+    )))
+    .toEqual(blobs.map(({ uuid }) => uuid).sort())
   })
 
   it('leaves out an absent `previous` & `after`', async () => {
@@ -204,9 +252,9 @@ describe('encodeContent', () => {
     })
     expect(Object.keys((decoded(content.bytes).blobs as Array<object>)[0]).sort())
     .toEqual(['cid', 'size', 'type', 'uuid'])
-    const [spot] = await encodeSpot({ uuid: uuidV7(), contents: [{ uuid: uuidV7(), type: 'text/plain' }] })
+    const [spot] = await encodeSpot({ uuid: uuidV7(), contents: [{ uuid: uuidV7(), type: 'text/plain', target: cid }] })
     expect(Object.keys((decoded(spot.bytes).contents as Array<object>)[0]).sort())
-    .toEqual(['type', 'uuid'])
+    .toEqual(['target', 'type', 'uuid'])
   })
 
   it('throws a 400 for an entry too large for any block', async () => {
@@ -226,33 +274,34 @@ describe('encodeContent', () => {
 })
 
 describe('signing', () => {
+  const author = testAccount().address.toLowerCase()
   const unsigned = async (): Promise<Signed> => ({
+    author,
     device: uuidV7(),
     sequence: 2,
     spots: await cidOf({ spots: 1 }),
-    contents: await cidOf({ contents: 1 }),
     previous: await cidOf({ previous: 1 }),
   })
 
   it('builds the typed data in contracts/documents.md', async () => {
     const signed = await unsigned()
     expect(typedDataFor(signed)).toEqual({
-      domain: { name: 'Mïmis Graph', version: '1' },
+      domain: { name: 'Mïmis Graph', version: '2' },
       primaryType: 'Update',
       types: {
         Update: [
+          { name: 'author', type: 'address' },
           { name: 'device', type: 'string' },
           { name: 'sequence', type: 'uint64' },
           { name: 'spots', type: 'string' },
-          { name: 'contents', type: 'string' },
           { name: 'previous', type: 'string' },
         ],
       },
       message: {
+        author,
         device: signed.device,
         sequence: 2n,
         spots: signed.spots.toString(),
-        contents: signed.contents.toString(),
         previous: signed.previous!.toString(),
       },
     })
@@ -270,10 +319,10 @@ describe('signing', () => {
   })
 
   it.each([
+    ['author', () => testAccount().address.toLowerCase()],
     ['device', () => uuidV7()],
     ['sequence', () => 3],
     ['spots', () => cidOf({ other: 1 })],
-    ['contents', () => cidOf({ other: 2 })],
     ['previous', () => cidOf({ other: 3 })],
   ])('changes the author when `%s` is altered', async (field, value) => {
     const account = testAccount()
@@ -301,11 +350,12 @@ describe('signing', () => {
 describe('encodeUpdate & validateUpdate', () => {
   const update = async (overrides: Partial<Signed> = {}) => {
     const first = (overrides.sequence ?? 1) === 1
-    return sign(testAccount(), {
+    const account = testAccount()
+    return sign(account, {
+      author: account.address.toLowerCase(),
       device: uuidV7(),
       sequence: 1,
       spots: await cidOf({ spots: 1 }),
-      contents: await cidOf({ contents: 1 }),
       ...(first ? {} : { previous: await cidOf({ previous: 1 }) }),
       ...overrides,
     })
@@ -316,7 +366,7 @@ describe('encodeUpdate & validateUpdate', () => {
 
   it('leaves out an absent `previous` & `comment`', async () => {
     expect(Object.keys(await roundTrip(await update()) as object).sort())
-    .toEqual(['contents', 'createdAt', 'device', 'sequence', 'signature', 'spots'])
+    .toEqual(['author', 'createdAt', 'device', 'sequence', 'signature', 'spots'])
   })
 
   it('validates a decoded Update', async () => {
@@ -325,7 +375,8 @@ describe('encodeUpdate & validateUpdate', () => {
     expect(valid.device).toBe(original.device)
     expect(valid.previous?.toString()).toBe(original.previous?.toString())
     expect(valid.comment).toBe('hats')
-    expect(await authorOf(valid)).toBe(await authorOf(original))
+    expect(valid.author).toBe(original.author)
+    expect(await authorOf(valid)).toBe(original.author)
   })
 
   it('gets one CID for one Update', async () => {
@@ -336,8 +387,12 @@ describe('encodeUpdate & validateUpdate', () => {
 
   const malformed: Array<[string, (u: Update) => unknown, string]> = [
     ['a missing field', (u) => without(u, 'spots'), 'spots is missing'],
+    ['a missing author', (u) => without(u, 'author'), 'author is missing'],
+    ['an uppercase author', (u) => ({ ...u, author: u.author.toUpperCase().replace('0X', '0x') }), 'author isn’t a lowercase address'],
     ['a wrong type', (u) => ({ ...u, device: 5 }), 'device isn’t a string'],
-    ['a CID as a string', (u) => ({ ...u, contents: u.contents.toString() }), 'contents isn’t a CID'],
+    ['a CID as a string', (u) => ({ ...u, spots: u.spots.toString() }), 'spots isn’t a CID'],
+    ['a Content index', (u) => ({ ...u, contents: u.spots }), 'contents isn’t a field of an Update'],
+    ['an unknown field', (u) => ({ ...u, extra: 1 }), 'extra isn’t a field of an Update'],
     ['a 64-byte signature', (u) => ({ ...u, signature: u.signature.slice(1) }), 'signature isn’t 65 bytes'],
     ['sequence 0', (u) => ({ ...u, sequence: 0 }), 'sequence isn’t a positive integer'],
     ['sequence 1.5', (u) => ({ ...u, sequence: 1.5 }), 'sequence isn’t a positive integer'],
@@ -359,6 +414,18 @@ describe('encodeUpdate & validateUpdate', () => {
     const second = without(await update({ sequence: 2 }), 'previous')
     await expect(validateUpdate(second))
     .rejects.toThrow('Malformed Update: previous is missing with sequence 2.')
+  })
+
+  it.each([
+    ['author', () => testAccount().address.toLowerCase()],
+    ['sequence', () => 2],
+    ['spots', () => cidOf({ other: 1 })],
+  ])('rejects an Update whose `%s` was altered after signing (FR-012)', async (field, value) => {
+    const altered = { ...await update(), [field]: await value() }
+    if(field === 'sequence') Object.assign(altered, { previous: await cidOf({ p: 1 }) })
+    const rejected = await validateUpdate(altered).catch((thrown) => thrown)
+    expect(rejected).toBeInstanceOf(MalformedUpdate)
+    expect(rejected.reason).toBe('the signature isn’t author’s')
   })
 
   it('rejects an unrecoverable signature', async () => {

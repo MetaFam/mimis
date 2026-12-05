@@ -2,9 +2,7 @@ import gremlin from 'gremlin'
 import * as dagCBOR from '@ipld/dag-cbor'
 import { error } from '@sveltejs/kit'
 import { CID } from 'multiformats/cid'
-import {
-  authorOf, digestOf, MalformedUpdate, validateUpdate,
-} from '#lib/updates.js'
+import { digestOf, MalformedUpdate, validateUpdate } from '#lib/updates.js'
 import type { Blocks } from '#lib/server/blocks.js'
 import { mergeDevice, type GraphTraversalSource } from '#lib/server/janusgraph.js'
 
@@ -53,9 +51,8 @@ export async function recordUpdate(
     throw err
   }
 
-  const author = await authorOf(update)
   const digest = digestOf(update)
-  const { device, sequence } = update
+  const { author, device, sequence } = update
   const updates = await mergeDevice({ source, address: author, device, now })
   const { value: added } = await (
     source.V(updates)

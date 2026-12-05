@@ -3,7 +3,7 @@ import gremlin from 'gremlin'
 import * as dagCBOR from '@ipld/dag-cbor'
 import { cidFor } from '#lib/updates.js'
 import { select } from '#lib/server/selection.js'
-import { putRepresentation, retire } from '#lib/server/edits.js'
+import { arrange, putRepresentation, retire } from '#lib/server/edits.js'
 import { relinkContent, relinkSpot } from '#lib/server/moves.js'
 import { v7 as uuidV7 } from 'uuid'
 import { edgeId } from '#lib/server/janusgraph.js'
@@ -101,13 +101,60 @@ describe('select', () => {
     const { spots, contents } = await select({ source, address, staged: [at('icon/hat/top')] })
     expect(reasons(spots)).toEqual({ [at('icon/hat/top')]: 'staged', [fedora]: 'new' })
     const top = spots.get(at('icon/hat/top'))!
-    expect(top.entries).toEqual([expect.objectContaining({ kind: 'CONTAINS', to: fedora })])
+    expect(top.entries).toHaveLength(2)
+    expect(top.entries).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'CONTAINS', to: fedora }),
+      expect.objectContaining({ kind: 'AS', to: at('icon/hat/top.svg'), pending: false }),
+    ]))
     const content = contents.get(at('icon/hat/top.svg'))!
     expect(content.reason).toBe('staged')
     expect(content.entries).toEqual([expect.objectContaining({
       kind: 'IS', fields: expect.objectContaining({ cid: await file(2), previous: expect.any(String) }),
     })])
     expect(content.markers).toEqual([])
+  })
+
+  it('brings a changed Content’s holding entry, unchanged (R2)', async () => {
+    await publishAll()
+    await putRepresentation({
+      source, spot: at('icon/hat/top'), type: 'image/svg+xml', cid: await file(2), size: 2, now,
+    })
+    const { spots, contents } = await select({ source, address, staged: [at('icon/hat/top')] })
+    expect(reasons(spots)).toEqual({ [at('icon/hat/top')]: 'staged' })
+    expect(reasons(contents)).toEqual({ [at('icon/hat/top.svg')]: 'staged' })
+    expect(spots.get(at('icon/hat/top'))!.entries).toEqual([
+      expect.objectContaining({ kind: 'AS', to: at('icon/hat/top.svg'), pending: false }),
+    ])
+  })
+
+  it('brings every holder of a changed Content (FR-004, FR-010)', async () => {
+    const content = at('icon/hat/top.svg')
+    await source.V(at('icon')).addE('AS').to(__.V(content)).property('createdAt', now).toList()
+    await publishAll()
+    await putRepresentation({
+      source, spot: at('icon/hat/top'), type: 'image/svg+xml', cid: await file(2), size: 2, now,
+    })
+    const { spots } = await select({ source, address, staged: [at('icon/hat/top')] })
+    expect(reasons(spots)).toEqual({ [at('icon/hat/top')]: 'staged', [at('icon')]: 'connect' })
+    for(const holder of [at('icon/hat/top'), at('icon')]) {
+      expect(spots.get(holder)!.entries).toEqual([
+        expect.objectContaining({ kind: 'AS', to: content, pending: false }),
+      ])
+    }
+  })
+
+  it('selects no Content for a re-rank', async () => {
+    const top = at('icon/hat/top')
+    await attach(source, { to: top, type: 'image/png', cid: await file(3) })
+    await publishAll()
+    const order = (
+      await source.V(top).out('AS').values('uuid').toList()
+    ) as Array<string>
+    await arrange({ source, spot: top, order: [...order].sort().reverse() })
+    const { spots, contents } = await select({ source, address, staged: [top] })
+    expect(reasons(spots)).toEqual({ [top]: 'staged' })
+    expect(spots.get(top)!.entries.length).toBeGreaterThan(0)
+    expect(contents.size).toBe(0)
   })
 
   it('doesn’t bring along a published child with changes of its own (FR-030)', async () => {

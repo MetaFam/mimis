@@ -32,10 +32,10 @@ const lists = {
   unstaged: [spot(2, ['icon', 'hat'], { added: 2, removed: 1 })],
 }
 const typedData = {
-  domain: { name: 'Mïmis Graph', version: '1' },
+  domain: { name: 'Mïmis Graph', version: '2' },
   primaryType: 'Update',
   types: { Update: [] },
-  message: { device: 'd1', sequence: '1', spots: 'bafyS', contents: 'bafyC', previous: '' },
+  message: { author: '0x1111111111111111111111111111111111111111', device: 'd1', sequence: '1', spots: 'bafyS', previous: '' },
 }
 const ready = {
   nothing: false,

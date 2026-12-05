@@ -9,12 +9,13 @@ import {
 const { statics: __ } = gremlin.process
 
 /**
- * A Spot’s layer mounts have an `order`; a proxy Content’s one doesn’t.
+ * A Spot’s layer mounts have an `order`; a proxy Content’s one doesn’t,
+ * but names the Spot holding its target, if one does, as `spot`.
  * A link `MOUNT` names the link it mounts by `uuid`, & lists as `path`.
  */
 export type Fields =
   | { kind: 'CONTAINS', path: string, child: string }
-  | { kind: 'MOUNT', target: string, creator?: string, order?: number }
+  | { kind: 'MOUNT', target: string, spot?: string, creator?: string, order?: number }
   | { kind: 'MOUNT', target: string, creator?: string, uuid: string, path: string }
   | { kind: 'AS', content: string, type: string, after?: string }
   | { kind: 'IS', uuid: string, cid: string, size: number, previous?: string }
@@ -22,8 +23,10 @@ export type Fields =
 /**
  * An entry as published, to compare with its edge later. A link’s
  * leaves out the child’s version: republishing the child doesn’t
- * change the link. A first version’s leaves out `previous`, so
- * representations published before versions existed stay published.
+ * change the link. A proxy’s leaves out its target’s holding Spot: a
+ * move in someone else’s tree isn’t a change to the proxy. A first
+ * version’s leaves out `previous`, so representations published before
+ * versions existed stay published.
  */
 export const fingerprint = (fields: Fields) => JSON.stringify(
   fields.kind === 'CONTAINS' ? [fields.path, fields.child]
@@ -48,7 +51,7 @@ export interface Entry {
   key: string
   /** The edge’s in-vertex. */
   to: Id
-  /** For a link, the child’s latest version, if it has one. */
+  /** For a link or a holding, its target’s latest version, if it has one. */
   toCid?: string
   /** For a link `MOUNT`, its lower link’s `path` when it was made. */
   base?: string
@@ -182,7 +185,7 @@ const edgeRows = (
   .project(
     'edge', 'from', 'label', 'uuid', 'path', 'base', 'order', 'after',
     'published', 'kind', 'entry', 'to', 'toUuid', 'toType', 'toCid', 'toSize',
-    'previous',
+    'previous', 'toHolder',
   )
   .by(__.id())
   .by(__.outV().id())
@@ -201,6 +204,10 @@ const edgeRows = (
   .by(__.inV().values('cid').fold())
   .by(__.inV().values('size').fold())
   .by(__.inV().out('PREVIOUS').inE('IS').values('uuid').fold())
+  .by(
+    __.inV().coalesce(__.in_('AS'), __.inE('REMOVED').has('kind', 'AS').outV())
+    .values('uuid').order().limit(1).fold()
+  )
   .toList()
 ) as Promise<Array<Row>>
 
@@ -228,14 +235,19 @@ export async function entriesOf(
   const spots = new Map<Id, SpotState>()
   const contents = new Map<Id, ContentState>()
   const owners = new Map<Id, Promise<Array<string>>>()
-  const creatorOf = async (target: Id) => {
+  // A target no tree holds anymore is still its former owner’s, as
+  // published, so that its proxies & mounts can still be published.
+  const creatorOf = async (target: Id, label: string) => {
     if(!owners.has(target)) {
-      owners.set(target, ownersOf({ source, spot: target }))
+      owners.set(target, (async () => {
+        const found = await ownersOf({ source, spot: target })
+        return found.length > 0 ? found : ownersOf({ source, spot: target, former: true })
+      })())
     }
     const found = await owners.get(target)!
     if(found.includes(address)) return undefined
     if(found.length !== 1) {
-      throw error(500, `Can’t tell who owns mount target Spot #${target}.`)
+      throw error(500, `Can’t tell who owns mount target ${label} #${target}.`)
     }
     return found[0]
   }
@@ -256,7 +268,7 @@ export async function entriesOf(
         child: target(),
       }
     } else if(kind === 'MOUNT') {
-      const creator = await creatorOf(to)
+      const creator = await creatorOf(to, ofSpot ? 'Spot' : 'Content')
       const path = first<string>(row, 'path')
       if(path != null) {
         if(first(row, 'order') != null) {
@@ -268,9 +280,12 @@ export async function entriesOf(
         }
       } else {
         key = target()
+        // `creatorOf()` found the target’s owner through its holding Spot,
+        // current or former, so a proxy’s target always has one.
         fields = {
           kind,
           target: key,
+          ...(ofSpot ? {} : { spot: first<string>(row, 'toHolder') }),
           ...(creator ? { creator } : {}),
           ...(ofSpot ? { order: numeric(kind, edge, first(row, 'order')) } : {}),
         }
@@ -303,7 +318,7 @@ export async function entriesOf(
       kind,
       key,
       to,
-      ...(kind === 'CONTAINS' && first(row, 'toCid') ? { toCid: first<string>(row, 'toCid') } : {}),
+      ...((kind === 'CONTAINS' || kind === 'AS') && first(row, 'toCid') ? { toCid: first<string>(row, 'toCid') } : {}),
       ...(kind === 'MOUNT' && first(row, 'base') != null ? { base: first<string>(row, 'base') } : {}),
       fields,
       fingerprint: fingerprint(fields),

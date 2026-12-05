@@ -50,6 +50,30 @@ describe('ownersOf', () => {
     .toEqual([address, other].sort())
   })
 
+  describe('with `former`', () => {
+    const removed = (from: Id, to: Id, kind: string) => (
+      source.V(from).addE('REMOVED').to(__.V(to))
+      .property('kind', kind).property('entry', uuidV7()).property('published', '[]')
+      .property('createdAt', now).toList()
+    )
+
+    it('follows the markers of removed links & holdings', async () => {
+      const ids = await seedTree(source, { root, tree: { a: { s: {} } } })
+      const content = (await source.addV('Content').property('uuid', uuidV7()).id().next()).value as Id
+      await removed(ids.get('a/s')!, content, 'AS')
+      await source.V(ids.get('a')!).outE('CONTAINS').drop().toList()
+      await removed(ids.get('a')!, ids.get('a/s')!, 'CONTAINS')
+      expect(await ownersOf({ source, spot: content })).toEqual([])
+      expect(await ownersOf({ source, spot: content, former: true })).toEqual([address])
+    })
+
+    it('doesn’t follow a removed mount’s marker', async () => {
+      const mounted = await addSpot(source)
+      await removed(root, mounted, 'MOUNT')
+      expect(await ownersOf({ source, spot: mounted, former: true })).toEqual([])
+    })
+  })
+
   it('throws for a user whose `INCLUDES` has no author', async () => {
     await source.V(user).inE('INCLUDES').properties('author').drop().toList()
     await expect(ownersOf({ source, spot: root }))

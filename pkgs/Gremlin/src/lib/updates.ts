@@ -16,14 +16,20 @@ export interface Link { uuid: string, path: string, target: CID }
 export interface Mounting { target: string, creator?: string, order: number }
 /** A mount of the link `uuid`, listed as `path`. */
 export interface Linking { uuid: string, path: string, target: string, creator?: string }
-/** `after`: the Content it’s ranked after; absent for the first. */
-export interface Holding { uuid: string, type: string, after?: string }
+/**
+ * `after`: the Content it’s ranked after; absent for the first.
+ * `target`: the Content’s version when the entry was written.
+ */
+export interface Holding { uuid: string, type: string, after?: string, target: CID }
 /** `previous`: the representation it replaced, by its uuid. */
 export interface Representation {
   uuid: string, cid: CID, size: number, type: string, previous?: string
 }
-/** A proxy’s Content, & its owner when outside the publisher’s tree. */
-export interface Proxying { target: string, creator?: string }
+/**
+ * A proxy’s Content, the Spot holding it when written, if any, & its
+ * owner when outside the publisher’s tree.
+ */
+export interface Proxying { target: string, spot?: string, creator?: string }
 export interface Tombstone { tombstone: string }
 
 export interface SpotVersion {
@@ -43,10 +49,10 @@ export interface ContentVersion {
 }
 
 export interface Signed {
+  author: string
   device: string
   sequence: number
   spots: CID
-  contents: CID
   previous?: CID
 }
 
@@ -170,10 +176,10 @@ export async function encodeUpdate(update: Update): Promise<Block> {
 
 const types = {
   Update: [
+    { name: 'author', type: 'address' },
     { name: 'device', type: 'string' },
     { name: 'sequence', type: 'uint64' },
     { name: 'spots', type: 'string' },
-    { name: 'contents', type: 'string' },
     { name: 'previous', type: 'string' },
   ],
 } as const
@@ -184,16 +190,16 @@ const types = {
  * the one they’re on.
  */
 export const typedDataFor = (
-  { device, sequence, spots, contents, previous }: Signed,
+  { author, device, sequence, spots, previous }: Signed,
 ) => ({
-  domain: { name: 'Mïmis Graph', version: '1' },
+  domain: { name: 'Mïmis Graph', version: '2' },
   primaryType: 'Update' as const,
   types,
   message: {
+    author: author as `0x${string}`,
     device,
     sequence: BigInt(sequence),
     spots: spots.toString(),
-    contents: contents.toString(),
     previous: previous?.toString() ?? '',
   },
 })
@@ -220,14 +226,19 @@ export class MalformedUpdate extends Error {
 
 const isCID = (value: unknown) => CID.asCID(value) != null
 const positive = 'isn’t a positive integer'
-const UpdateSchema = v.object(
+// Strict, so an Update in the old two-index shape is refused rather
+// than read with its `contents` index dropped.
+const UpdateSchema = v.strictObject(
   {
+    author: v.pipe(
+      v.string('isn’t a string'),
+      v.regex(/^0x[0-9a-f]{40}$/, 'isn’t a lowercase address'),
+    ),
     device: v.string('isn’t a string'),
     sequence: v.pipe(
       v.number(positive), v.safeInteger(positive), v.minValue(1, positive),
     ),
     spots: v.custom<CID>(isCID, 'isn’t a CID'),
-    contents: v.custom<CID>(isCID, 'isn’t a CID'),
     previous: v.optional(v.custom<CID>(isCID, 'isn’t a CID')),
     signature: v.pipe(
       v.instance(Uint8Array, 'isn’t bytes'), v.length(65, 'isn’t 65 bytes'),
@@ -246,6 +257,7 @@ export async function validateUpdate(value: unknown): Promise<Update> {
     const path = v.getDotPath(issue)
     throw new MalformedUpdate(
       path == null ? `the Update ${issue.message}`
+      : issue.expected === 'never' ? `${path} isn’t a field of an Update`
       : issue.input === undefined ? `${path} is missing`
       : `${path} ${issue.message}`
     )
@@ -259,10 +271,14 @@ export async function validateUpdate(value: unknown): Promise<Update> {
       `previous is missing with sequence ${update.sequence}`
     )
   }
+  let author: string
   try {
-    await authorOf(update)
+    author = await authorOf(update)
   } catch {
     throw new MalformedUpdate('signature can’t be recovered')
+  }
+  if(author !== update.author) {
+    throw new MalformedUpdate('the signature isn’t author’s')
   }
   return update
 }

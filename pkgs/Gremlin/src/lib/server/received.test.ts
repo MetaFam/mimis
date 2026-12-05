@@ -40,10 +40,10 @@ const author = () => remote.address.toLowerCase()
 const signed = async (
   { sequence = 1, spots = [] }: { sequence?: number, spots?: Array<[string, Awaited<ReturnType<typeof cidFor>>]> } = {},
 ): Promise<Signed> => ({
+  author: author(),
   device,
   sequence,
   spots: await build(spots, blocks),
-  contents: await build([], blocks),
   ...(sequence > 1 ? { previous: await cidFor(dagCBOR.encode({ prior: sequence - 1 })) } : {}),
 })
 
@@ -115,7 +115,7 @@ describe('recordUpdate', () => {
     expect((await recorded()).map(({ sequence }) => sequence).sort()).toEqual([3, 4])
   })
 
-  it('records both of two Updates with one sequence & different contents', async () => {
+  it('records both of two Updates with one sequence & different `spots`', async () => {
     const spot = await cidFor(dagCBOR.encode({ spot: 1 }))
     const sets: Array<Array<[string, typeof spot]>> = [[], [[uuidV7(), spot]]]
     for(const spots of sets) {
@@ -134,6 +134,31 @@ describe('recordUpdate', () => {
         body: { message: 'That Update is malformed: signature isn’t 65 bytes.' },
       })
       expect(await source.V().has('User', 'address', author()).hasNext()).toBe(false)
+    })
+
+    const refused = async (update: unknown, reason: string) => {
+      const cid = (await blocks.put(dagCBOR.encode(update))).toString()
+      await expect(recordUpdate({ source, blocks, cid, now })).rejects.toMatchObject({
+        status: 400,
+        body: { message: `That Update is malformed: ${reason}.` },
+      })
+      expect(await recorded()).toEqual([])
+      expect(await source.V().has('User', 'address', author()).hasNext()).toBe(false)
+    }
+
+    it('refuses an Update with a Content index (FR-012)', async () => {
+      const update = await updateOf(await signed())
+      await refused({ ...update, contents: await build([], blocks) }, 'contents isn’t a field of an Update')
+    })
+
+    it('refuses an Update whose author was changed (US4-3)', async () => {
+      const update = await updateOf(await signed())
+      await refused({ ...update, author: testAccount().address.toLowerCase() }, 'the signature isn’t author’s')
+    })
+
+    it('refuses an Update whose signed part was altered (US4-3)', async () => {
+      const update = await updateOf(await signed({ sequence: 2 }))
+      await refused({ ...update, sequence: 3 }, 'the signature isn’t author’s')
     })
 
     it('refuses a block that isn’t DAG-CBOR with a 400', async () => {

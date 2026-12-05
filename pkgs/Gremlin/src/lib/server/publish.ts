@@ -32,7 +32,6 @@ interface Plan {
   sequence: number
   previous?: string
   spots: string
-  contents: string
   createdAt: string
   comment?: string
   /** Each versioned Spot & Content, & its newest version. */
@@ -143,6 +142,7 @@ export async function prepare(
           ...content.entries.flatMap(({ fields }) => (
             fields.kind === 'MOUNT' ? [{
               target: fields.target,
+              spot: (fields as { spot?: string }).spot,
               ...(fields.creator ? { creator: fields.creator } : {}),
             }] : []
           )),
@@ -208,9 +208,14 @@ export async function prepare(
           ...tombstones(spot, 'MOUNT'),
         ],
         contents: [
-          ...fieldsOf('AS').map(({ fields }) => {
+          ...fieldsOf('AS').map(({ fields, to, toCid }) => {
             const { content, type, after } = fields as Extract<typeof fields, { kind: 'AS' }>
-            return { uuid: content, type, ...(after ? { after } : {}) }
+            return {
+              uuid: content,
+              type,
+              ...(after ? { after } : {}),
+              target: last.get(to) ?? CID.parse(toCid!),
+            }
           }),
           ...tombstones(spot, 'AS'),
         ],
@@ -220,11 +225,12 @@ export async function prepare(
   }
 
   await putAll(blocks, stored)
-  const indexOf = (selected: Array<Selected>) => build(
-    selected.map(({ id, uuid }) => [uuid, last.get(id)!]), blocks,
+  const spotsRoot = await build(
+    spots
+    .filter(({ cid, root }) => cid != null || root)
+    .map(({ id, uuid }) => [uuid, last.get(id)!]),
+    blocks,
   )
-  const spotsRoot = await indexOf(spots.filter(({ cid, root }) => cid != null || root))
-  const contentsRoot = await indexOf(contents)
 
   const { value: found } = await (
     source.V().has('User', 'address', address)
@@ -245,10 +251,10 @@ export async function prepare(
   const uuid = device.get('uuid') as string
 
   const typedData = typedDataFor({
+    author: address,
     device: uuid,
     sequence,
     spots: spotsRoot,
-    contents: contentsRoot,
     ...(head ? { previous: CID.parse(head) } : {}),
   })
   const everything = [...selection.spots.values(), ...selection.contents.values()]
@@ -259,7 +265,6 @@ export async function prepare(
     sequence,
     previous: head,
     spots: spotsRoot.toString(),
-    contents: contentsRoot.toString(),
     createdAt: now,
     comment,
     vertices: [...spots, ...contents].map(({ id }) => [id, last.get(id)!.toString()]),
@@ -375,10 +380,10 @@ export async function commit(
   }
 
   const update: Update = {
+    author: address,
     device: plan.device.uuid,
     sequence: plan.sequence,
     spots: CID.parse(plan.spots),
-    contents: CID.parse(plan.contents),
     ...(plan.previous ? { previous: CID.parse(plan.previous) } : {}),
     signature: hexToBytes(signature as Hex),
     createdAt: plan.createdAt,

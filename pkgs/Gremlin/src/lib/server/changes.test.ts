@@ -5,7 +5,7 @@ import { cidFor } from '#lib/updates.js'
 import {
   entriesOf, fingerprint, pendingSpots, rootOf,
 } from '#lib/server/changes.js'
-import { putRepresentation, retire } from '#lib/server/edits.js'
+import { proxy, putRepresentation, retire } from '#lib/server/edits.js'
 import { edgeId } from '#lib/server/janusgraph.js'
 import {
   addSpot, attach, link, markPublished, mount, mountLink, seedTree, seedUser,
@@ -26,6 +26,7 @@ const file = async (n: number) => (
   (await cidFor(dagCBOR.encode({ file: n }))).toString()
 )
 const newAddress = () => testAccount().address.toLowerCase()
+const uuidOf = async (id: Id) => (await source.V(id).values('uuid').next()).value as string
 
 beforeEach(async () => {
   ;({ source, rollback } = transaction())
@@ -64,6 +65,7 @@ describe('fingerprint', () => {
     [{ kind: 'MOUNT', target: 't1', creator: '0xabc', order: 2 }, '["t1","0xabc",2]'],
     [{ kind: 'MOUNT', target: 'c2' }, '["c2",null]'],
     [{ kind: 'MOUNT', target: 'c2', creator: '0xabc' }, '["c2","0xabc"]'],
+    [{ kind: 'MOUNT', target: 'c2', spot: 's1' }, '["c2",null]'],
     [{ kind: 'MOUNT', target: 't1', uuid: 'u1', path: 'hats' }, '["t1",null,"hats"]'],
     [{ kind: 'MOUNT', target: 't1', creator: '0xs', uuid: 'u1', path: 'hats' }, '["t1","0xs","hats"]'],
     [{ kind: 'AS', content: 'c1', type: 'image/png' }, '["c1",null,"image/png"]'],
@@ -286,9 +288,93 @@ describe('entriesOf', () => {
     expect(contents.get(proxy)!.entries).toEqual([expect.objectContaining({
       kind: 'MOUNT',
       key: targetUuid,
-      fields: { kind: 'MOUNT', target: targetUuid, creator: other },
+      fields: { kind: 'MOUNT', target: targetUuid, spot: await uuidOf(theirs), creator: other },
       fingerprint: `["${targetUuid}","${other}"]`,
     })])
+  })
+
+  describe('a proxy’s holding Spot (R6)', () => {
+    const proxyOf = async (target: Id) => {
+      const { id } = await proxy({ source, spot: ids.get('a')!, target, now })
+      const { contents } = await entriesOfA()
+      return contents.get(id)!.entries[0]
+    }
+
+    it('names the Spot holding its target', async () => {
+      const entry = await proxyOf(ids.get('icon/hat/top.svg')!)
+      expect(entry.fields).toMatchObject({ kind: 'MOUNT', spot: await uuidOf(ids.get('icon/hat/top')!) })
+    })
+
+    it('names the lower uuid of two holders', async () => {
+      const target = ids.get('icon/hat/top.svg')!
+      await source.V(ids.get('b')!).addE('AS').to(__.V(target)).property('createdAt', now).toList()
+      const lowest = [
+        await uuidOf(ids.get('icon/hat/top')!), await uuidOf(ids.get('b')!),
+      ].sort()[0]
+      expect((await proxyOf(target)).fields).toMatchObject({ spot: lowest })
+    })
+
+    it('leaves it out of the fingerprint, so a move doesn’t make the proxy pending', async () => {
+      const target = ids.get('icon/hat/top.svg')!
+      const before = await proxyOf(target)
+      await source.V(ids.get('b')!).addE('AS').to(__.V(target)).property('createdAt', now).toList()
+      await source.V(ids.get('icon/hat/top')!).outE('AS').drop().toList()
+      const after = await proxyOf(target)
+      expect(after.fields).toMatchObject({ spot: await uuidOf(ids.get('b')!) })
+      expect(after.fingerprint).toBe(before.fingerprint)
+    })
+
+    it('names a released target’s former holder, which is the user’s own', async () => {
+      const target = ids.get('icon/hat/top.svg')!
+      const before = await proxyOf(target)
+      await publishAll()
+      await retire({ source, edge: await edgeFrom(ids.get('icon/hat/top')!, 'AS'), now })
+      const after = await proxyOf(target)
+      expect(after.fields).toEqual({
+        kind: 'MOUNT', target: await uuidOf(target), spot: await uuidOf(ids.get('icon/hat/top')!),
+      })
+      expect(after.fingerprint).toBe(before.fingerprint)
+    })
+
+    it('names the owner of a released target in another user’s tree', async () => {
+      const other = newAddress()
+      const { root: theirs } = await seedUser(source, { address: other })
+      const { content: target, holding } = await attach(source, { to: theirs, type: 'text/plain', cid: await file(5) })
+      await markPublished(source, { ids: [theirs], address: other })
+      await retire({ source, edge: holding, now })
+      expect((await proxyOf(target)).fields).toEqual({
+        kind: 'MOUNT', target: await uuidOf(target), spot: await uuidOf(theirs), creator: other,
+      })
+    })
+
+    it('finds the owner of a target whose holder was unlinked', async () => {
+      const target = ids.get('icon/hat/top.svg')!
+      await publishAll()
+      await retire({ source, edge: await containsOf(ids.get('icon/hat')!, ids.get('icon/hat/top')!), now })
+      expect((await proxyOf(target)).fields).toEqual({
+        kind: 'MOUNT', target: await uuidOf(target), spot: await uuidOf(ids.get('icon/hat/top')!),
+      })
+    })
+
+    it('throws a 500 for a target released before it was published', async () => {
+      const target = ids.get('icon/hat/top.svg')!
+      await retire({ source, edge: await edgeFrom(ids.get('icon/hat/top')!, 'AS'), now })
+      await expect(proxyOf(target)).rejects.toMatchObject({
+        status: 500,
+        body: { message: `Can’t tell who owns mount target Content #${target}.` },
+      })
+    })
+  })
+
+  it('gives a holding its Content’s recorded version, once it has one', async () => {
+    const holdingOf = async () => {
+      const { spots } = await entriesOf({ source, ids: [ids.get('icon/hat/top')!], address })
+      return spots.get(ids.get('icon/hat/top')!)!.entries.find(({ kind }) => kind === 'AS')!
+    }
+    expect(await holdingOf()).not.toHaveProperty('toCid')
+    await publishAll()
+    const cid = (await source.V(ids.get('icon/hat/top.svg')!).values('cid').next()).value
+    expect((await holdingOf()).toCid).toBe(cid)
   })
 
   it('throws for a proxy that also holds a Blob', async () => {
@@ -396,7 +482,6 @@ describe('entriesOf', () => {
       const { spots } = await entriesOfA()
       return spots.get(ids.get('a')!)!.entries.find(({ kind }) => kind === 'MOUNT')!
     }
-    const uuidOf = async (id: Id) => (await source.V(id).values('uuid').next()).value as string
 
     it('gives none for a target in the publisher’s own tree', async () => {
       const entry = await mountEntry(ids.get('b')!)
