@@ -502,3 +502,168 @@ describe('PublishDialog, large imports (US3)', () => {
     expect(document.querySelectorAll('section[aria-label="Unstaged"] li').length).toBeLessThan(5)
   })
 })
+
+describe('PublishDialog, cascading (016)', () => {
+  type Spot = ReturnType<typeof spot>
+  const showing = (staged: Array<Spot>, unstaged: Array<Spot>) => {
+    pending.mockImplementation(() => Object.assign(Promise.resolve({ staged, unstaged }), { refresh: vi.fn() }))
+    return open()
+  }
+  const docs = () => [
+    spot(13, ['art']),
+    spot(10, ['docs']),
+    spot(14, ['docs', 'api']),
+    spot(11, ['docs', 'guide']),
+    spot(12, ['docs', 'guide', 'intro']),
+  ]
+  const labelOf = (section: string, label: string) => (
+    [...document.querySelectorAll<HTMLLabelElement>(`section[aria-label="${section}"] li > .row > label`)]
+    .find((element) => element.textContent?.trim() === label)!
+  )
+  const box = (section: string, label: string) => labelOf(section, label).querySelector('input')!
+  const ready = (section: string, count: number) => (
+    vi.waitFor(() => expect(rows(section)).toHaveLength(count))
+  )
+  /** The one call to `stage`, its ids in order. */
+  const staged = async () => {
+    await vi.waitFor(() => expect(stage).toHaveBeenCalled())
+    expect(stage).toHaveBeenCalledOnce()
+    const [[{ ids, staged }]] = stage.mock.calls
+    return { ids: [...ids].sort(), staged }
+  }
+
+  describe('staging a subtree (US1)', () => {
+    it('stages a Spot & everything pending below it, & nothing else (US1-1, US1-2)', async () => {
+      await showing([], docs())
+      await ready('Unstaged', 5)
+      await userEvent.click(box('Unstaged', 'docs/'), { modifiers: ['Control'] })
+      expect(await staged()).toEqual({ ids: [10, 11, 12, 14], staged: true })
+    })
+
+    it('reaches below into the other section (US1-3)', async () => {
+      const [art, docsSpot, api, guide, intro] = docs()
+      await showing([{ ...guide, staged: true }], [art, docsSpot, api, intro])
+      await ready('Unstaged', 5)
+      await userEvent.click(box('Unstaged', 'docs/'), { modifiers: ['Control'] })
+      expect(await staged()).toEqual({ ids: [10, 11, 12, 14], staged: true })
+    })
+
+    it('reaches into a folded row, & leaves it folded (US1-4)', async () => {
+      await showing([], docs())
+      await ready('Unstaged', 5)
+      const fold = () => labelOf('Unstaged', 'docs/').parentElement!.querySelector<HTMLButtonElement>('button.fold')!
+      fold().click()
+      await ready('Unstaged', 2)
+      await userEvent.click(box('Unstaged', 'docs/'), { modifiers: ['Control'] })
+      expect(await staged()).toEqual({ ids: [10, 11, 12, 14], staged: true })
+      expect(fold().getAttribute('aria-expanded')).toBe('false')
+    })
+
+    it('reaches past a context row (US1-5)', async () => {
+      await showing([], [spot(10, ['docs']), spot(12, ['docs', 'guide', 'intro'])])
+      await ready('Unstaged', 3)
+      await userEvent.click(box('Unstaged', 'docs/'), { modifiers: ['Control'] })
+      expect(await staged()).toEqual({ ids: [10, 12], staged: true })
+    })
+
+    it('cascades on a ⌘-click', async () => {
+      await showing([], docs())
+      await ready('Unstaged', 5)
+      await userEvent.click(box('Unstaged', 'docs/'), { modifiers: ['Meta'] })
+      expect(await staged()).toEqual({ ids: [10, 11, 12, 14], staged: true })
+    })
+
+    it('cascades on a Ctrl-click on the label’s name', async () => {
+      await showing([], docs())
+      await ready('Unstaged', 5)
+      await userEvent.click(labelOf('Unstaged', 'docs/'), { modifiers: ['Control'] })
+      expect(await staged()).toEqual({ ids: [10, 11, 12, 14], staged: true })
+    })
+
+    it('cascades on Ctrl+Space (FR-008)', async () => {
+      await showing([], docs())
+      await ready('Unstaged', 5)
+      box('Unstaged', 'docs/').focus()
+      await userEvent.keyboard('{Control>}[Space]{/Control}')
+      expect(await staged()).toEqual({ ids: [10, 11, 12, 14], staged: true })
+    })
+
+    it('hints at the cascade on each pending row, & not on context rows (FR-009)', async () => {
+      await showing([], [spot(10, ['docs']), spot(12, ['docs', 'guide', 'intro'])])
+      await ready('Unstaged', 3)
+      const lines = [...document.querySelectorAll('section[aria-label="Unstaged"] li > .row')]
+      expect(lines.map((line) => line.querySelector('label')?.title ?? null)).toEqual([
+        'Ctrl- or ⌘-click to set everything below too',
+        null,
+        'Ctrl- or ⌘-click to set everything below too',
+      ])
+    })
+
+    it('leaves every box as it was when staging fails (FR-006)', async () => {
+      stage.mockRejectedValue(httpError(500, 'boom'))
+      await showing([], docs())
+      await ready('Unstaged', 5)
+      await userEvent.click(box('Unstaged', 'docs/'), { modifiers: ['Control'] })
+      await vi.waitFor(() => expect(status()).toBe('boom'))
+      const boxes = [...document.querySelectorAll<HTMLInputElement>('section[aria-label="Unstaged"] input[type="checkbox"]:not(#check-all)')]
+      expect(boxes.map(({ checked }) => checked)).toEqual([false, false, false, false, false])
+    })
+  })
+
+  describe('unstaging a subtree (US2)', () => {
+    const all = () => docs().map((each) => ({ ...each, staged: true }))
+
+    it('unstages a Spot & everything pending below it, & nothing else (US2-1)', async () => {
+      await showing(all(), [])
+      await ready('Staged', 5)
+      await userEvent.click(box('Staged', 'docs/'), { modifiers: ['Control'] })
+      expect(await staged()).toEqual({ ids: [10, 11, 12, 14], staged: false })
+    })
+
+    it('includes a descendant that’s already unstaged (US2-2)', async () => {
+      const [art, docsSpot, api, guide, intro] = all()
+      await showing([art, docsSpot, api, intro], [{ ...guide, staged: false }])
+      await ready('Staged', 5)
+      await userEvent.click(box('Staged', 'docs/'), { modifiers: ['Control'] })
+      expect(await staged()).toEqual({ ids: [10, 11, 12, 14], staged: false })
+    })
+
+    it('unstages everything from the root (US2-3)', async () => {
+      await showing([spot(1, [], { staged: true, isNew: true }), ...all()], [])
+      await ready('Staged', 6)
+      await userEvent.click(box('Staged', '/'), { modifiers: ['Control'] })
+      expect(await staged()).toEqual({ ids: [1, 10, 11, 12, 13, 14], staged: false })
+    })
+  })
+
+  describe('a plain click (US3)', () => {
+    it('stages only the Spot clicked (US3-1)', async () => {
+      await showing([], docs())
+      await ready('Unstaged', 5)
+      await userEvent.click(box('Unstaged', 'docs/'))
+      expect(await staged()).toEqual({ ids: [10], staged: true })
+    })
+
+    it('stages only a leaf on a Ctrl-click (US3-2)', async () => {
+      await showing([], docs())
+      await ready('Unstaged', 5)
+      await userEvent.click(box('Unstaged', 'intro/'), { modifiers: ['Control'] })
+      expect(await staged()).toEqual({ ids: [12], staged: true })
+    })
+
+    it('stages only the Spot on a plain Space', async () => {
+      await showing([], docs())
+      await ready('Unstaged', 5)
+      box('Unstaged', 'docs/').focus()
+      await userEvent.keyboard('[Space]')
+      expect(await staged()).toEqual({ ids: [10], staged: true })
+    })
+
+    it('stages only the Spot on a Shift-click', async () => {
+      await showing([], docs())
+      await ready('Unstaged', 5)
+      await userEvent.click(box('Unstaged', 'docs/'), { modifiers: ['Shift'] })
+      expect(await staged()).toEqual({ ids: [10], staged: true })
+    })
+  })
+})

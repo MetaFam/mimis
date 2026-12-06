@@ -44,3 +44,11 @@ export function nest(spots: Array<PendingSpot>): Array<Row> {
     name: '', path: [], spot: root, pending: spots.length - 1, children: top,
   }] : top
 }
+
+/** The Spots strictly inside `path`, compared segment by segment. */
+export function below(spots: Array<PendingSpot>, path: Array<string>) {
+  return spots.filter((spot) => (
+    spot.path.length > path.length
+    && path.every((name, idx) => spot.path[idx] === name)
+  ))
+}

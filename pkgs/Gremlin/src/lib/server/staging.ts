@@ -29,10 +29,10 @@ export async function stageSpots(
 
   if(!('all' in args)) {
     for(const id of ids) {
+      // Pending Spots come from `address`’s own tree, so they’re theirs.
+      if(isPending.has(id)) continue
       await assertOwned({ source, ids: { Spot: id }, address })
-      if(staged && !isPending.has(id)) {
-        throw error(400, `Spot #${id} has nothing to publish.`)
-      }
+      if(staged) throw error(400, `Spot #${id} has nothing to publish.`)
     }
   }
   await writeAll(source, ids.map((id) => flag(id, staged)))

@@ -3,7 +3,7 @@
   import { getConnection, signTypedData } from '@wagmi/core'
   import FoldingList from './FoldingList.svelte'
   import { toHTTP } from '#lib'
-  import { FOLD_OVER, nest, type Row } from '#lib/pendingTree.js'
+  import { below, FOLD_OVER, nest, type Row } from '#lib/pendingTree.js'
   import { getWagmiAdapter } from '#lib/appkit.js'
   import { pending } from '#lib/remotes/pending.remote.js'
   import { stage } from '#lib/remotes/stage.remote.js'
@@ -161,9 +161,13 @@
             section={id}
             folded={folded(id)}
             ontoggle={toggle(id)}
-            onstage={(spot) => restage(
-              { ids: [spot.id], staged: !spot.staged }
-            )}
+            onstage={(spot, cascade) => restage({
+              ids: [
+                spot,
+                ...(cascade ? below([...staged, ...unstaged], spot.path) : []),
+              ].map(({ id }) => id),
+              staged: !spot.staged,
+            })}
           />
         </section>
       {/each}

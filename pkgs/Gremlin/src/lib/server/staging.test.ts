@@ -72,6 +72,37 @@ describe('stageSpots', () => {
     })
   })
 
+  it('leaves a Spot already staged staged once, among others (016 FR-004)', async () => {
+    const [a, s, b] = [ids.get('a')!, ids.get('a/s')!, ids.get('b')!]
+    await stageSpots({ source, address, ids: [a], staged: true })
+    expect(await stageSpots({ source, address, ids: [a, s, b], staged: true }))
+    .toEqual({ staged: 3 })
+    expect(await staged()).toEqual([a, s, b].sort())
+    expect(await flagged(a)).toEqual([true])
+  })
+
+  it('stages none when one of many is another user’s (016 FR-006)', async () => {
+    const [a, s] = [ids.get('a')!, ids.get('a/s')!]
+    const { root: theirs } = await seedUser(source, { address: newAddress() })
+    await expect(stageSpots({ source, address, ids: [a, s, theirs], staged: true }))
+    .rejects.toMatchObject({ status: 403 })
+    expect(await staged()).toEqual([])
+  })
+
+  it('stages none when one of many has nothing pending (016 FR-006)', async () => {
+    const [a, s] = [ids.get('a')!, ids.get('a/s')!]
+    await markPublished(source, { ids: [s], address })
+    await expect(stageSpots({ source, address, ids: [a, s], staged: true }))
+    .rejects.toMatchObject({ status: 400, body: { message: `Spot #${s} has nothing to publish.` } })
+    expect(await staged()).toEqual([])
+  })
+
+  it('still checks whose a Spot is that isn’t pending, when unstaging', async () => {
+    const { root: theirs } = await seedUser(source, { address: newAddress() })
+    await expect(stageSpots({ source, address, ids: [theirs], staged: false }))
+    .rejects.toMatchObject({ status: 403 })
+  })
+
   it('unstages a Spot with nothing pending', async () => {
     const s = ids.get('a/s')!
     await source.V(s).property('staged', true).toList()

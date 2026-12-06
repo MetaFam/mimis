@@ -10,7 +10,8 @@
     section: string
     folded: (row: Row) => boolean
     ontoggle: (row: Row) => void
-    onstage: (spot: PendingSpot) => void
+    /** `cascade` to set every pending Spot below it the same. */
+    onstage: (spot: PendingSpot, cascade: boolean) => void
     /** Unique to this list, for its nested lists’ ids. */
     id?: string
   } = $props()
@@ -39,11 +40,24 @@
           >{folded(row) ? '▶' : '▼'}</button>
         {/if}
         {#if spot}
-          <label>
+          <label title="Ctrl- or ⌘-click to set everything below too">
+            <!--
+              The click’s own toggle is undone, so the box shows the
+              server’s answer: Svelte won’t set `checked` back to the
+              same value after a failure.
+            -->
             <input
               type="checkbox"
               checked={spot.staged}
-              onchange={() => onstage(spot)}
+              onclick={(evt) => {
+                evt.preventDefault()
+                onstage(spot, evt.ctrlKey || evt.metaKey)
+              }}
+              onkeydown={(evt) => {
+                if(evt.key !== ' ' || !(evt.ctrlKey || evt.metaKey)) return
+                evt.preventDefault()
+                onstage(spot, true)
+              }}
             />
             {label(row)}
           </label>

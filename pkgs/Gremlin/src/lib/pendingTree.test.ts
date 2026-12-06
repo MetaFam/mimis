@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FOLD_OVER, nest, type Row } from '#lib/pendingTree.js'
+import { below, FOLD_OVER, nest, type Row } from '#lib/pendingTree.js'
 import type { PendingSpot } from '#lib/remotes/pending.remote.js'
 
 let ids = 0
@@ -75,5 +75,45 @@ describe('nest (FR-001)', () => {
 describe('FOLD_OVER (FR-009)', () => {
   it('folds rows with more than 50 inside', () => {
     expect(FOLD_OVER).toBe(50)
+  })
+})
+
+describe('below (016)', () => {
+  const paths = (spots: Array<PendingSpot>) => spots.map(({ path }) => path.join('/'))
+
+  it('gives every pending Spot inside the path, & not it or its siblings', () => {
+    const spots = [
+      spot(['art']), spot(['docs']), spot(['docs', 'api']),
+      spot(['docs', 'guide']), spot(['docs', 'guide', 'intro']),
+    ]
+    expect(paths(below(spots, ['docs']))).toEqual(['docs/api', 'docs/guide', 'docs/guide/intro'])
+  })
+
+  it('matches whole segments, not a prefix of one', () => {
+    expect(below([spot(['doc']), spot(['docs', 'x'])], ['doc'])).toEqual([])
+  })
+
+  it('gives everything but the root below the root', () => {
+    const spots = [spot([]), spot(['a']), spot(['a', 'b']), spot(['c'])]
+    expect(paths(below(spots, []))).toEqual(['a', 'a/b', 'c'])
+  })
+
+  it('keeps the order it’s given', () => {
+    const spots = [spot(['a', 'z']), spot(['a', 'b', 'c']), spot(['a', 'b'])]
+    expect(paths(below(spots, ['a']))).toEqual(['a/z', 'a/b/c', 'a/b'])
+  })
+
+  it('compares names exactly, without normalizing', () => {
+    const spots = [spot(['ñ', 'x']), spot(['n\u0303', 'y']), spot(['ü', 'ö'])]
+    expect(paths(below(spots, ['ñ']))).toEqual(['ñ/x'])
+    expect(paths(below(spots, ['ü']))).toEqual(['ü/ö'])
+  })
+
+  it('doesn’t take a slash in a name for a separator', () => {
+    expect(below([spot(['a', 'b', 'c'])], ['a/b'])).toEqual([])
+  })
+
+  it('finds nothing in nothing', () => {
+    expect(below([], ['a'])).toEqual([])
   })
 })
