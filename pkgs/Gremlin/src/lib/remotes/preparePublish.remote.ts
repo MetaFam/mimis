@@ -1,9 +1,8 @@
 import * as v from 'valibot'
 import { command } from '$app/server'
-import { getSessionAddress } from '#lib/server/auth.js'
 import { kuboBlocks } from '#lib/server/blocks.js'
 import { rethrow } from '#lib/server/errors.js'
-import { g } from '#lib/server/janusgraph.js'
+import { g, ownAddress } from '#lib/server/janusgraph.js'
 import { prepare } from '#lib/server/publish.js'
 import { cleanStaged } from '#lib/server/staging.js'
 
@@ -17,7 +16,7 @@ const PrepareSchema = v.object({
  */
 export const preparePublish = command(PrepareSchema, async ({ comment }) => {
   try {
-    const address = (await getSessionAddress({ throw: true }))!
+    const address = (await ownAddress({ throw: true }))!
     const source = g()
     const prepared = await prepare({
       source,

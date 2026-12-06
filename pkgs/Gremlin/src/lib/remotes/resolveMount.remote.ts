@@ -1,8 +1,7 @@
 import * as v from 'valibot'
 import { command } from '$app/server'
-import { getSessionAddress } from '#lib/server/auth.js'
 import { rethrow } from '#lib/server/errors.js'
-import { inTransaction } from '#lib/server/janusgraph.js'
+import { inTransaction, ownAddress } from '#lib/server/janusgraph.js'
 import * as renames from '#lib/server/renames.js'
 
 const MountSchema = v.object({ mount: v.string() })
@@ -14,7 +13,7 @@ const resolver = (
   command(MountSchema, async ({ mount }) => {
     const now = new Date().toISOString()
     try {
-      const address = (await getSessionAddress({ throw: true }))!
+      const address = (await ownAddress({ throw: true }))!
       return await inTransaction((source) => (
         resolve({ source, address, mount, now })
       ))

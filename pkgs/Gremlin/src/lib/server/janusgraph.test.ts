@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import gremlin from 'gremlin'
 import { v7 as uuidV7 } from 'uuid'
-import { assertOwned, mergeDevice, ownersOf } from '#lib/server/janusgraph.js'
+import {
+  assertOwned, base, mergeDevice, ownersOf, verifyBase,
+} from '#lib/server/janusgraph.js'
 import {
   addSpot, link, seedTree, seedUser, testAccount, transaction, type Id,
 } from '#lib/server/testing.js'
@@ -156,5 +158,103 @@ describe('mergeDevice', () => {
     expect(theirs).not.toBe(mine)
     expect((await chain(theirs)).map((row) => Object.fromEntries(row as Map<string, unknown>)))
     .toEqual([{ device: uuid, user: other, includes: other }])
+  })
+})
+
+const roots = async (of: string) => (
+  (await source.V().has('User', 'address', of).out('WRITES').count().next()).value
+)
+const devices = async (of: string) => (
+  (await source.V().has('User', 'address', of).out('USES').values('uuid').toList()) as Array<string>
+)
+/** A source that fails if it is used at all. */
+const broken = {
+  V: () => {
+    throw new Error('touched')
+  },
+} as unknown as Source
+
+describe('base (018 R2)', () => {
+  it('makes a new user’s `Users` → `User` → `Device` → `Updates`, & an empty root', async () => {
+    const other = newAddress()
+    await base({ source, address: other })
+    const [row] = await (
+      source.V().has('User', 'address', other).as('user')
+      .project('includes', 'devices', 'updates', 'roots', 'contains')
+      .by(__.inE('INCLUDES').where(__.outV().hasLabel('Users')).values('author').fold())
+      .by(__.out('USES').hasLabel('Device').count())
+      .by(__.out('USES').out('COMMITS').hasLabel('Updates').count())
+      .by(__.out('WRITES').hasLabel('Spot').count())
+      .by(__.out('WRITES').outE('CONTAINS').count())
+      .toList()
+    ) as Array<Map<string, unknown>>
+    expect(Object.fromEntries(row)).toEqual({
+      includes: [other], devices: 1, updates: 1, roots: 1, contains: 0,
+    })
+  })
+
+  it('makes nothing more when run again', async () => {
+    const other = newAddress()
+    await base({ source, address: other })
+    const [uuid] = await devices(other)
+    await base({ source, address: other })
+    expect((await source.V().has('User', 'address', other).count().next()).value).toBe(1)
+    expect(await devices(other)).toEqual([uuid])
+    expect(await roots(other)).toBe(1)
+  })
+})
+
+describe('verifyBase (018 R2, FR-002, FR-004, FR-007)', () => {
+  it('makes a root for each user in turn, not only the first', async () => {
+    const [a, b] = [newAddress(), newAddress()]
+    await verifyBase(a, source)
+    await verifyBase(b, source)
+    expect(await roots(a)).toBe(1)
+    expect(await roots(b)).toBe(1)
+  })
+
+  it('makes one root for a user’s concurrent first requests', async () => {
+    const other = newAddress()
+    await Promise.all(Array.from({ length: 5 }, () => verifyBase(other, source)))
+    expect(await roots(other)).toBe(1)
+  })
+
+  it('doesn’t touch the graph once a user’s root is verified', async () => {
+    const other = newAddress()
+    await verifyBase(other, source)
+    await expect(verifyBase(other, broken)).resolves.toBeUndefined()
+  })
+
+  it('tries again after a failure', async () => {
+    const other = newAddress()
+    await expect(verifyBase(other, broken)).rejects.toThrow('touched')
+    await verifyBase(other, source)
+    expect(await roots(other)).toBe(1)
+  })
+})
+
+describe('base for a received-only user (018 FR-005)', () => {
+  it('adds a root, keeping their Device & `Updates`', async () => {
+    const other = newAddress()
+    const uuid = uuidV7()
+    const updates = await mergeDevice({ source, address: other, device: uuid, now })
+    expect(await roots(other)).toBe(0)
+    await verifyBase(other, source)
+    expect(await roots(other)).toBe(1)
+    expect(await devices(other)).toEqual([uuid])
+    expect(await source.V().has('User', 'address', other).out('USES').out('COMMITS').id().toList())
+    .toEqual([updates])
+  })
+})
+
+describe('base for a returning user (018 FR-004)', () => {
+  it('leaves their root & tree as they were', async () => {
+    await seedTree(source, { root, tree: { docs: {} } })
+    const before = await devices(address)
+    await base({ source, address })
+    expect(await source.V().has('User', 'address', address).out('WRITES').id().toList())
+    .toEqual([root])
+    expect(await source.V(root).outE('CONTAINS').values('path').toList()).toEqual(['docs'])
+    expect(await devices(address)).toEqual(before)
   })
 })

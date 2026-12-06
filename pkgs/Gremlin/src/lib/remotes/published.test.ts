@@ -54,7 +54,11 @@ vi.mock('#lib/server/janusgraph.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('#lib/server/janusgraph.js')>()
   // Until a test sets its transaction, so `transaction()` gets the real one.
   g.mockImplementation(() => current.source ?? actual.g())
-  return { ...actual, g }
+  return {
+    ...actual,
+    g,
+    ownAddress: (opts?: { throw?: boolean }) => actual.ownAddress(opts, current.source),
+  }
 })
 
 vi.mock('#lib/server/blocks.js', async (importOriginal) => ({

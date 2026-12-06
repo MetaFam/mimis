@@ -1,12 +1,11 @@
 import * as v from 'valibot'
 import { error, json } from '@sveltejs/kit'
 import type { RequestHandler } from './$types'
-import { getSessionAddress } from '#lib/server/auth.js'
 import {
   deleteEntry, fileTarget, findRep, listEntries, renameEntry, statEntry,
 } from '#lib/server/fsEntries.js'
 import { addBytes, catBytes, pin } from '#lib/server/ipfs.js'
-import { inTransaction } from '#lib/server/janusgraph.js'
+import { inTransaction, ownAddress } from '#lib/server/janusgraph.js'
 import { addFiles } from '#lib/remotes/addFiles.remote.js'
 import { spotId } from '#lib/remotes/spotId.remote.js'
 
@@ -26,7 +25,7 @@ const CommitSchema = v.object({
 const RenameSchema = v.object({ to: v.string() })
 
 export const GET: RequestHandler = async ({ params, url }) => {
-  const address = (await getSessionAddress({ throw: true }))!
+  const address = (await ownAddress({ throw: true }))!
   const path = segments(params.path)
   const op = url.searchParams.get('op')
 
@@ -66,7 +65,7 @@ export const GET: RequestHandler = async ({ params, url }) => {
  * is untouched until a `?op=commit` references the returned CID.
  */
 export const PUT: RequestHandler = async ({ params, request }) => {
-  const address = (await getSessionAddress({ throw: true }))!
+  const address = (await ownAddress({ throw: true }))!
   const path = segments(params.path)
   const { cid, size } = await addBytes(
     new Uint8Array(await request.arrayBuffer())
@@ -79,7 +78,7 @@ export const PUT: RequestHandler = async ({ params, request }) => {
 }
 
 export const POST: RequestHandler = async ({ params, request, url }) => {
-  const address = (await getSessionAddress({ throw: true }))!
+  const address = (await ownAddress({ throw: true }))!
   const path = segments(params.path)
   const op = url.searchParams.get('op')
 
@@ -131,7 +130,7 @@ export const POST: RequestHandler = async ({ params, request, url }) => {
  * isn’t empty needs `?recursive=true`.
  */
 export const DELETE: RequestHandler = async ({ params, url }) => {
-  const address = (await getSessionAddress({ throw: true }))!
+  const address = (await ownAddress({ throw: true }))!
   const path = segments(params.path)
   const recursive = url.searchParams.get('recursive') === 'true'
   const now = new Date().toISOString()

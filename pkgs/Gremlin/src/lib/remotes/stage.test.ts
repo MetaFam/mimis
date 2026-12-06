@@ -57,6 +57,7 @@ vi.mock('#lib/server/janusgraph.js', async (importOriginal) => {
       actual.assertOwned({ source: current.source, ...args })
     ),
     inTransaction,
+    ownAddress: (opts?: { throw?: boolean }) => actual.ownAddress(opts, current.source),
   }
 })
 
@@ -115,5 +116,29 @@ describe('stage (016 FR-006)', () => {
     await expect(stage({ ids: [], staged: true }))
     .rejects.toMatchObject({ status: 400 })
     expect(inTransaction).not.toHaveBeenCalled()
+  })
+})
+
+describe('stage for a new user (018 FR-003)', () => {
+  const users = async () => (await source.V().hasLabel('User').count().next()).value
+  const roots = async (of: string) => (
+    (await source.V().has('User', 'address', of).out('WRITES').count().next()).value
+  )
+
+  it('makes a new user’s root, rather than failing for want of one', async () => {
+    const fresh = newAddress()
+    const { token } = await createSessionToken(fresh)
+    current.request = new Request('http://localhost/', {
+      headers: { authorization: `Bearer ${token}` },
+    })
+    await expect(stage({ all: true })).resolves.toBeDefined()
+    expect(await roots(fresh)).toBe(1)
+  })
+
+  it('refuses no session with a 401, making no one', async () => {
+    current.request = new Request('http://localhost/')
+    const before = await users()
+    await expect(stage({ all: true })).rejects.toMatchObject({ status: 401 })
+    expect(await users()).toBe(before)
   })
 })

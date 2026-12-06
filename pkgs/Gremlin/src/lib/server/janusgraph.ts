@@ -209,10 +209,10 @@ export async function mergeDevice(
   return value as Id
 }
 
-export async function base() {
-  const now = new Date().toISOString()
-  const address = (await getSessionAddress({ throw: true }))!
-  const source = g()
+export async function base(
+  { source, address, now = new Date().toISOString() }:
+  { source: GraphTraversalSource, address: string, now?: string },
+) {
   const user = () => source.V().has('User', 'address', address)
 
   const { value: devices } = await (
@@ -220,21 +220,37 @@ export async function base() {
   )
   const [device = uuidV7()] = devices as Array<string>
   await mergeDevice({ source, address, device, now })
-  checkedBases.add(address)
+  await rootFor({ source, address, now })
 }
 
-// Per address: the device is merged once a process. The root isn’t
-// trusted to this, as it can go away with a reset database.
-const checkedBases = new Set<string>()
-export async function verifyBase() {
-  const address = (await getSessionAddress({ throw: true }))!
-  if(!checkedBases.has(address)) await base()
+// In-flight checks are shared, so a user’s first requests, arriving
+// together, make one root between them.
+const based = new Map<string, Promise<void>>()
+export function verifyBase(address: string, source = g()) {
+  let verified = based.get(address)
+  if(!verified) {
+    verified = base({ source, address }).catch((err) => {
+      based.delete(address)
+      throw err
+    })
+    based.set(address, verified)
+  }
+  return verified
 }
 
-/** The signed-in user’s root Spot, made if it’s missing. */
+/** The session’s address, once it has a root to work in. */
+export async function ownAddress(opts: { throw?: boolean } = {}, source = g()) {
+  const address = await getSessionAddress(opts)
+  if(address) await verifyBase(address, source)
+  return address
+}
+
+/**
+ * The signed-in user’s root Spot, made if it’s missing. `verifyBase`
+ * isn’t trusted for that, as a root can go away with a reset database.
+ */
 export async function writeLayer() {
-  await verifyBase()
-  const address = (await getSessionAddress({ throw: true }))!
+  const address = (await ownAddress({ throw: true }))!
   const source = g()
   return source.V(await rootFor({ source, address }))
 }
