@@ -15,7 +15,7 @@ interface Move {
 }
 
 /**
- * Moves `what` from `from`’s Contents to the end of `to`’s, relinking
+ * Moves `what` from `from`’s Contents to the start of `to`’s, relinking
  * what followed it in `from`. The new `AS` edge’s id, or `null` if
  * `from` doesn’t hold `what`.
  */
@@ -29,7 +29,7 @@ export async function relinkContent({ source, what, from, to, now }: Move) {
     .next()
   )
   if(value == null) return null
-  const added = await hold({ source, spot: to, content: what, now })
+  const added = await hold({ source, spot: to, content: what, now, first: true })
   await release({ source, edge: edgeId(value), now })
   return added
 }

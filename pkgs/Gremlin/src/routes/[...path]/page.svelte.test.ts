@@ -10,6 +10,7 @@ const { listing, searchSpots, receiveUpdate, moved, published, myDevice, state }
   published: vi.fn<(where: { author: string, device?: string, path: Array<string> }) => Promise<unknown>>(() => Promise.resolve({
     head: 'bafyHead',
     layers: ['s1'],
+    own: null,
     contents: [],
     children: [{ name: 'readme', ids: ['s2'], parents: ['s1'], contents: [], container: false, childCount: 0 }],
     mounts: [],
@@ -19,7 +20,7 @@ const { listing, searchSpots, receiveUpdate, moved, published, myDevice, state }
   moved: { count: 0 },
   receiveUpdate: vi.fn(),
   listing: vi.fn<(where?: { path: Array<string> }) => Promise<Listing> & { refresh: () => void }>(() => Object.assign(
-    Promise.resolve<Listing>({ layers: [1], contents: [], children: [] }),
+    Promise.resolve<Listing>({ layers: [1], own: 1, contents: [], children: [] }),
     { refresh: vi.fn() },
   )),
   searchSpots: vi.fn(() => Promise.resolve({
@@ -304,7 +305,7 @@ describe('the side of a Spot in the address', () => {
     vi.mocked(goto).mockClear()
     listing.mockImplementation(() => Object.assign(
       Promise.resolve({
-        layers: [1],
+        layers: [1], own: 1,
         contents: [{ id: 'c', uuid: 'c', cid: 'bafyC', type: 'image/png', size: 1, spot: 2, versions: 1 }],
         children: [{ name: 'b', ids: [3], parents: [2], contents: [], container: true, childCount: 1 }],
       }),
@@ -318,7 +319,7 @@ describe('the side of a Spot in the address', () => {
     await vi.waitFor(() => expect(goto).toHaveBeenLastCalledWith('/a/?contents', { reset: false }))
     listing.mockReset()
     listing.mockImplementation(() => Object.assign(
-      Promise.resolve({ layers: [1], contents: [], children: [] }),
+      Promise.resolve({ layers: [1], own: 1, contents: [], children: [] }),
       { refresh: vi.fn() },
     ))
   })
@@ -341,7 +342,7 @@ describe('addresses (US5)', () => {
 
   beforeEach(() => {
     listing.mockImplementation(() => Object.assign(
-      Promise.resolve<Listing>({ layers: [2], contents: [file('h1'), file('h2')], children: [] }),
+      Promise.resolve<Listing>({ layers: [2], own: 2, contents: [file('h1'), file('h2')], children: [] }),
       { refresh: vi.fn() },
     ))
   })
@@ -351,7 +352,7 @@ describe('addresses (US5)', () => {
     Object.assign(page, { url: new URL('http://localhost/a/'), params: { path: 'a' } })
     listing.mockReset()
     listing.mockImplementation(() => Object.assign(
-      Promise.resolve<Listing>({ layers: [1], contents: [], children: [] }),
+      Promise.resolve<Listing>({ layers: [1], own: 1, contents: [], children: [] }),
       { refresh: vi.fn() },
     ))
   })
@@ -416,7 +417,7 @@ describe('addresses (US5)', () => {
   it('opens a folder’s own best at ?best, & its listing going back (FR-005)', async () => {
     listing.mockImplementation(() => Object.assign(
       Promise.resolve<Listing>({
-        layers: [2],
+        layers: [2], own: 2,
         contents: [file('a1')],
         children: [{ name: 'prints', ids: [3], parents: [2], contents: [], container: true, childCount: 1 }],
       }),

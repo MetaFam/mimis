@@ -52,6 +52,27 @@ describe('listingAt', () => {
   })
 })
 
+describe('the user’s own Spot (012 R2)', () => {
+  it('is the Spot at a path in the user’s own tree', async () => {
+    expect((await listed({ source, from: root(), path: ['x'] })).own).toBe(ids.get('x'))
+  })
+
+  it('is the root at the empty path', async () => {
+    expect((await listed({ source, from: root(), path: [] })).own).toBe(ids.get(''))
+  })
+
+  it('stays the user’s Spot when a mounted layer’s Content ranks first', async () => {
+    await attach(source, { to: other, type: 'image/png', cid: 'bafyTheirs' })
+    const listing = await listed({ source, from: root(), path: ['x'] })
+    expect(listing.contents.map(({ spot }) => spot)).toEqual([other])
+    expect(listing.own).toBe(ids.get('x'))
+  })
+
+  it('is null where the path reaches only a mounted layer', async () => {
+    expect((await listed({ source, from: root(), path: ['x', 'y'] })).own).toBeNull()
+  })
+})
+
 /** Every child’s count is how many entries its own listing shows (SC-001). */
 const agrees = async (from: Id, path: Array<string>) => {
   const { children } = await listed({ source, from: source.V(from), path })

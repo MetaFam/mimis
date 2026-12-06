@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import gremlin from 'gremlin'
 import { v7 as uuidV7 } from 'uuid'
 import { holdingsOf } from '#lib/server/edits.js'
+import { listingAt } from '#lib/server/listing.js'
 import { relinkContent, relinkSpot } from '#lib/server/moves.js'
 import {
-  addSpot, attach, link, transaction, type Id,
+  addSpot, attach, link, mount, transaction, type Id,
 } from '#lib/server/testing.js'
 
 const { statics: __ } = gremlin.process
@@ -93,10 +94,31 @@ describe('relinkContent', () => {
     expect(await edges(from, 'AS')).toEqual([])
   })
 
-  it('ranks it last beside a Content of its type (FR-020)', async () => {
+  it('ranks it first beside a Content of its type (012 FR-004)', async () => {
     const { content: there } = await attach(source, { to, type: 'image/png', cid: 'bafyThere' })
     await move()
-    expect(await ranked(to)).toEqual([there, content])
+    expect(await ranked(to)).toEqual([content, there])
+  })
+
+  it('ranks it first, keeping the rest in their order (012 FR-004)', async () => {
+    const { content: first } = await attach(source, { to, type: 'image/jpeg', cid: 'bafyP1' })
+    const { content: second } = await attach(source, { to, type: 'image/jpeg', cid: 'bafyP2' })
+    await move()
+    expect(await ranked(to)).toEqual([content, first, second])
+  })
+
+  it('shows it at its proxy’s place when the destination’s own head is a proxy (012 R3)', async () => {
+    const below = await addSpot(source)
+    const held: Array<Id> = []
+    for(const cid of ['bafyY', 'bafyX', 'bafyZ']) {
+      held.push((await attach(source, { to: below, type: 'text/plain', cid })).content)
+    }
+    const { content: proxy } = await attach(source, { to, type: 'text/plain', mounts: held[1] })
+    await mount(source, { from: to, to: below })
+    await move()
+    expect(await ranked(to)).toEqual([content, proxy])
+    const { contents } = await listingAt({ source, from: source.V(to), path: [] })
+    expect(contents.map(({ id }) => id)).toEqual([held[0], content, proxy, held[2]])
   })
 
   it('relinks what followed it in the source', async () => {

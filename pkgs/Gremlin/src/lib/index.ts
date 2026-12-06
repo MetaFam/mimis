@@ -1,4 +1,5 @@
 import { CID } from 'multiformats'
+import { isHttpError } from '@sveltejs/kit'
 import { settings } from '#lib/settings.svelte.js'
 import { moveSpot } from '#lib/remotes/moveSpot.remote.js'
 import { moveContent } from '#lib/remotes/moveContent.remote.js'
@@ -344,6 +345,7 @@ export const RANK_DRAG = 'application/x-mimis-rank'
 export function dropGenerator(
   {
     path: currentPath, log = () => {}, placement = () => 'nest', named = null, moves = true,
+    onerror,
   }:
   {
     path: () => Array<string>
@@ -353,6 +355,8 @@ export function dropGenerator(
     named?: string | null
     /** Whether a dragged Spot or Content dropped on it moves there. */
     moves?: boolean
+    /** Told why a drop failed. Without it, the failure is thrown. */
+    onerror?: (msg: string) => void
   }
 ) {
   async function process(
@@ -437,11 +441,7 @@ export function dropGenerator(
         )
       }
     )
-    const onDrop = async (evt: DragEvent) => {
-      // A rank drag missed its table, so it moves nothing.
-      if(evt.dataTransfer?.types.includes(RANK_DRAG)) return
-      evt.preventDefault()
-      evt.stopPropagation()
+    const dropped = async (evt: DragEvent) => {
       const items = (
         Array.from(evt.dataTransfer?.items ?? []) as Array<NewDataTransferItem>
       )
@@ -476,10 +476,7 @@ export function dropGenerator(
           !['content', 'spot'].includes(kind ?? '')
           || Number.isNaN(what) || Number.isNaN(from)
         ) {
-          throw new Error(
-            `The dragged ${kind ?? 'item'} doesn’t say what it is`
-            + ' or where it’s from.'
-          )
+          throw new Error('This can’t be dropped here.')
         }
         if(!drop.source) {
           throw new Error('No source path for drop.')
@@ -490,6 +487,7 @@ export function dropGenerator(
             `No Spot at /${drop.destination.join('/')} to drop into.`
           )
         }
+        if(to === from) return
         console.debug({ moving: { kind, what, from, to, drop } })
         const move = kind === 'content' ? moveContent : moveSpot
         await move({ what, from, to })
@@ -497,6 +495,18 @@ export function dropGenerator(
       }
       console.debug({ refreshing: drop.destination })
       listing({ path: drop.destination }).refresh()
+    }
+    const onDrop = async (evt: DragEvent) => {
+      // A rank drag missed its table, so it moves nothing.
+      if(evt.dataTransfer?.types.includes(RANK_DRAG)) return
+      evt.preventDefault()
+      evt.stopPropagation()
+      try {
+        await dropped(evt)
+      } catch(err) {
+        if(!onerror) throw err
+        onerror(isHttpError(err) ? err.body.message : (err as Error).message)
+      }
     }
 
     node.addEventListener('dragover', onDragOver)
@@ -513,7 +523,9 @@ export function dropGenerator(
 
   function source(node: HTMLElement) {
     const onDragStart = (evt: Event) => {
-      drug = evt.target as DroppableElement
+      // A row grabbed by its link starts the drag on the link, which
+      // carries none of the row’s `data-*`.
+      drug = evt.currentTarget as DroppableElement
       dropSource = currentPath()
     }
     const onDragEnd = () => {

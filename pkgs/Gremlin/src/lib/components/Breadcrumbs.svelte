@@ -53,7 +53,7 @@
   {#each { length: path.length + 1 }, idx}
     {@const toHere = path.slice(0, idx)}
     {@const whole = `${toHere.join('/')}${idx > 0 ? '/' : ''}`}
-    {@const { source, target } = published ? { source: inert, target: inert } : dropGenerator({ path: () => toHere })}
+    {@const { source, target } = published ? { source: inert, target: inert } : dropGenerator({ path: () => toHere, onerror })}
     {@const decoded = decodeURI(toHere.at(-1) ?? '¡ℍ𝕖𝕣𝕖!' as 'Here')}
     {@const last = idx === path.length}
     {@const here = last ? await hereAt(path) : null}

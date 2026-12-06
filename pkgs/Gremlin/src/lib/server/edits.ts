@@ -139,20 +139,29 @@ export async function holdingsOf(
   }))
 }
 
-/** Adds `content` to the end of `spot`’s Contents. The `AS` edge. */
+/**
+ * Adds `content` to the start of `spot`’s Contents, if `first`, or the
+ * end. The `AS` edge.
+ */
 export async function hold(
-  { source, spot, content, now }:
-  { source: GraphTraversalSource, spot: Id, content: Id, now: string },
+  { source, spot, content, now, first = false }:
+  { source: GraphTraversalSource, spot: Id, content: Id, now: string, first?: boolean },
 ) {
-  const last = (await holdingsOf({ source, spot })).at(-1)
+  const held = await holdingsOf({ source, spot })
   let added = (
     source.V(spot)
     .addE('AS')
     .to(__.V(content))
     .property('createdAt', now)
   )
-  if(last) added = added.property('after', last.uuid)
+  const last = held.at(-1)
+  if(!first && last) added = added.property('after', last.uuid)
   const { value } = await added.id().next()
+  const [head] = held
+  if(first && head) {
+    const { value: uuid } = await source.V(content).values('uuid').next()
+    await source.E(head.edge).property('after', uuid).next()
+  }
   return edgeId(value)
 }
 

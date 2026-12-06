@@ -9,7 +9,7 @@ type Listed = (where?: { path: Array<string> }) => Promise<Listing> & { refresh:
 
 const { listing, searchSpots, renameSpot } = vi.hoisted(() => ({
   listing: vi.fn<Listed>(() => Object.assign(
-    Promise.resolve<Listing>({ layers: [1], contents: [], children: [] }),
+    Promise.resolve<Listing>({ layers: [1], own: 1, contents: [], children: [] }),
     { refresh: vi.fn() },
   )),
   searchSpots: vi.fn(() => new Promise(() => {})),
@@ -21,7 +21,7 @@ const { listing, searchSpots, renameSpot } = vi.hoisted(() => ({
 vi.mock('#lib/remotes/listing.remote.js', () => ({ listing }))
 vi.mock('#lib/remotes/published.remote.js', () => ({
   published: vi.fn(() => Promise.resolve({
-    head: 'bafyH', layers: ['s'], contents: [], children: [], mounts: [], unresolved: [],
+    head: 'bafyH', layers: ['s'], own: null, contents: [], children: [], mounts: [], unresolved: [],
   })),
   publishedVersions: vi.fn(() => Promise.resolve([])),
 }))
@@ -125,7 +125,7 @@ describe('which side of a Spot the breadcrumbs show', () => {
     ))
   )
   const both = {
-    layers: [1],
+    layers: [1], own: 1,
     contents: [picture('bafyCover'), picture('bafyBack')],
     children: [{ name: 'notes', ids: [3], parents: [2], contents: [], container: true, childCount: 1 }],
   }
@@ -136,7 +136,7 @@ describe('which side of a Spot the breadcrumbs show', () => {
 
   afterEach(() => {
     listing.mockReset()
-    listed({ layers: [1], contents: [], children: [] })
+    listed({ layers: [1], own: 1, contents: [], children: [] })
   })
 
   it('marks no side of a Spot that has no Contents', async () => {
@@ -147,7 +147,7 @@ describe('which side of a Spot the breadcrumbs show', () => {
   })
 
   it('shows a leaf’s Contents, & says so on its crumb', async () => {
-    listed({ layers: [1], contents: [picture('bafyHat')], children: [] })
+    listed({ layers: [1], own: 1, contents: [picture('bafyHat')], children: [] })
     await render(FileView, { props: { path: ['a', 'hat'], me: null } })
     await vi.waitFor(() => expect(name()).toBe('hat'))
     expect(lastCrumb().classList.contains('contents')).toBe(true)
@@ -194,8 +194,8 @@ describe('which side of a Spot the breadcrumbs show', () => {
     listing.mockImplementation((where) => Object.assign(
       Promise.resolve<Listing>(
         where!.path.join('/') === 'a/hat'
-        ? { layers: [2], contents: [picture('bafyHat')], children: [] }
-        : { layers: [3], contents: [], children: [] }
+        ? { layers: [2], own: 2, contents: [picture('bafyHat')], children: [] }
+        : { layers: [3], own: 3, contents: [], children: [] }
       ),
       { refresh: vi.fn() },
     ))

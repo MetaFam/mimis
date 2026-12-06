@@ -204,6 +204,7 @@ async function listingOf(
   return {
     head: head.toString(),
     layers: [spot.uuid],
+    own: null,
     contents,
     children: children.sort(byKey(({ name }) => name)),
     mounts: [

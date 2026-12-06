@@ -183,6 +183,7 @@ describe('publishedAt (FR-010–FR-018, R10)', () => {
     const listing = await listed({ author: A.address, device, path: ['docs'] })
     expect(listing.head).toBe((await headOf({ source, author: A.address, device }))!.toString())
     expect(listing.layers).toEqual([await uuidOf(ids.get('docs')!)])
+    expect(listing.own).toBeNull()
     expect(listing.contents).toEqual([])
     expect(listing.children.map(({ name }) => name)).toEqual(['notes', 'readme'])
     expect(named(listing.children, 'notes')).toMatchObject({ container: true, childCount: 1, contents: [] })

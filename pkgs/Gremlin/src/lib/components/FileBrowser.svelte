@@ -52,6 +52,7 @@
     dropGenerator({
       path: () => path,
       log,
+      onerror: (msg) => onerror(msg),
       placement: async () => {
         const here = await listing({ path })
         return screenOf(here, view).screen === 'A' ? 'nest' : 'alternative'
@@ -259,7 +260,7 @@
       href: `${resolve([...path, name].join('/'))}${queryOf(SPOTS, reference())}`,
       go: enter,
       menu: (published ? undefined : menuFor(editable)) as ((evt: MouseEvent) => void) | undefined,
-      drag: (published ? null : { id, from }) as { id: Id, from: Id } | null,
+      drag: (published ? null : { kind: 'spot', id, from }) as Drag | null,
       childCount: childCount as number | null,
       moved,
       named: name as string | null,
@@ -267,8 +268,11 @@
     }
   }
 
-  /** The listed Spot’s own Contents, as an entry before its children. */
-  function ownTile(contents: Array<Content>): ReturnType<typeof tileFor> {
+  /**
+   * The listed Spot’s own Contents, as an entry before its children,
+   * dragged as its best Content, if that’s in the user’s `own` Spot.
+   */
+  function ownTile(contents: Array<Content>, own: Id | null): ReturnType<typeof tileFor> {
     const { best, ...face } = faceOf(contents, '⨷')
     return {
       ...face,
@@ -281,7 +285,7 @@
       href: addressOf(BEST),
       go: () => view = BEST,
       menu: published ? undefined : menuFor({ target: path, contents: true, content: best }),
-      drag: null,
+      drag: !published && best && best.spot === own ? { kind: 'content', id: best.id, from: best.spot } : null,
       childCount: null,
       moved: undefined,
       named: path.at(-1) ?? null,
@@ -289,8 +293,11 @@
     }
   }
 
-  /** Makes an entry a drag source, if it’s a Spot. */
-  const dragAs = (node: HTMLElement, drag: { id: Id, from: Id } | null) => (
+  /** What dragging an entry moves: a Spot, or a Content, from `from`. */
+  type Drag = { kind: 'spot' | 'content', id: Id, from: Id }
+
+  /** Makes an entry a drag source, if it can be moved. */
+  const dragAs = (node: HTMLElement, drag: Drag | null) => (
     drag ? dropSource(node) : undefined
   )
 </script>
@@ -316,7 +323,7 @@
       {@const here = result}
       {@const { contents } = here}
       {@const tiles = [
-        ...(here.children.length > 0 && contents.length > 0 ? [ownTile(contents)] : []),
+        ...(here.children.length > 0 && contents.length > 0 ? [ownTile(contents, here.own)] : []),
         ...here.children.map(tileFor),
       ]}
       {@const shown = screenOf(here, view)}
@@ -388,6 +395,7 @@
                   {@const { target } = published ? { target: inert } : dropGenerator({
                     path: () => at,
                     log,
+                    onerror,
                     placement: () => 'entry',
                     named,
                     ...(moves ? {} : { moves }),
@@ -398,7 +406,7 @@
                     use:target
                     use:dragAs={drag}
                     draggable={drag ? 'true' : undefined}
-                    data-kind={drag ? 'spot' : undefined}
+                    data-kind={drag?.kind}
                     data-id={drag?.id}
                     data-from={drag?.from}
                     {...(menu ? menuOn(menu) : {})}
@@ -438,6 +446,7 @@
             {@const { target } = published ? { target: inert } : dropGenerator({
               path: () => at,
               log,
+              onerror,
               placement: () => 'entry',
               named,
               ...(moves ? {} : { moves }),
@@ -458,7 +467,7 @@
                   {src}
                   {alt}
                   use:dragAs={drag}
-                  data-kind={drag ? 'spot' : undefined}
+                  data-kind={drag?.kind}
                   data-id={drag?.id}
                   data-from={drag?.from}
                   draggable={drag ? 'true' : 'false'}

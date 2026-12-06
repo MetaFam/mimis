@@ -111,7 +111,7 @@ Dropping on the listing's background is unchanged.
 - **FR-005**: Clicking `⨷` MUST show the listed Spot's best Content alone (screen B) at the same path, with an address that reload and Back restore.
 - **FR-006**: Ctrl+clicking or long-pressing `⨷` MUST open the item menu with "Contents" and "Versions", and MUST NOT offer rename, move, or delete.
 - **FR-007**: Files dropped on any listing entry, in either layout, MUST be placed by name against the entry's Spot S and own name N (for `⨷`: the listed Spot and its last path segment): `ext.ext`, or `name.ext` with `name` = N, MUST become a new Content of S, ranked last; any other `name.ext` MUST go to S's child `name` (made if absent), placed as a drop on S's own listing would place it; folders MUST nest under S by their own names. Drops on the listing's background are unchanged.
-- **FR-008**: The `⨷` entry MUST NOT be draggable as a Spot, and dropping a dragged Spot on it MUST NOT move anything.
+- **FR-008**: The `⨷` entry MUST NOT be draggable as a Spot, and dropping a dragged Spot on it MUST NOT move anything. *(Revised by spec 012 FR-011: `⨷` is dragged as the best Content it shows, when that Content is in the user’s own Spot.)*
 - **FR-009**: The `⨷` entry MUST be distinguishable from a child literally named `⨷`, by its position first and its accessible name.
 - **FR-010**: Spec 008's child counts MUST count child Spots only, excluding any `⨷` entry.
 - **FR-011**: FR-007 replaces spec 004's FR-018 rule for entries, under which a file dropped on a file's tile became a new version of its best Content of that type, spec 007's FR-018 for screen A (only drops on its background still nest), and spec 007's tile placements (`version` for a file's tile, `nest` for a folder's).

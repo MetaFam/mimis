@@ -52,6 +52,8 @@ export interface Listed extends Child {
 export interface Listing<C extends Child = Child> {
   /** The Spots the path resolves to with their mounted layers. */
   layers: Array<Id>
+  /** The user’s own Spot among `layers`, reached by `CONTAINS` alone. */
+  own: Id | null
   /** `Content` of the cursor & its mounted layers, merged, best first. */
   contents: Array<Content>
   /** Spots reached by `CONTAINS` from the cursor or its layers. */
@@ -630,6 +632,7 @@ export function assembleListing(rows: Rows): Listing {
 
   return {
     layers: layers.map(({ id }) => id),
+    own: layers.find(({ own }) => own)?.id ?? null,
     contents: stack(layers.map(({ id, contents }) => rankedContents(contents, id))),
     children: [...children.values()].map(({ lists, ...child }) => (
       { ...child, contents: stack(lists) }

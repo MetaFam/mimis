@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import gremlin from 'gremlin'
 import {
-  arrange, holdingsOf, putRepresentation, release, retire, unlinkSpot,
+  arrange, hold, holdingsOf, putRepresentation, release, retire, unlinkSpot,
 } from '#lib/server/edits.js'
 import { edgeId } from '#lib/server/janusgraph.js'
 import {
@@ -372,6 +372,44 @@ describe('hold & release', () => {
   it('throws on an edge that isn’t an `AS`', async () => {
     const { edge } = await kinds.CONTAINS()
     await expect(release({ source, edge, now })).rejects.toThrow(`There’s no AS ${edge}.`)
+  })
+
+  describe('first (012 FR-004)', () => {
+    let incoming: Id
+    beforeEach(async () => {
+      ;({ content: incoming } = await attach(source, { to: await addSpot(source), type: 'image/png', cid: 'bafyIn' }))
+    })
+
+    it('holds it alone in an empty Spot', async () => {
+      const empty = await addSpot(source)
+      await hold({ source, spot: empty, content: incoming, now, first: true })
+      expect(await afters(empty)).toEqual({ [incoming]: undefined })
+    })
+
+    it('ranks it before a single Content', async () => {
+      const one = await addSpot(source)
+      const { content: only } = await attach(source, { to: one, type: 'text/plain', cid: 'bafyOnly' })
+      await hold({ source, spot: one, content: incoming, now, first: true })
+      expect(await ranked(one)).toEqual([incoming, only])
+      expect(await afters(one)).toEqual({ [incoming]: undefined, [only]: await uuidOf(incoming) })
+    })
+
+    it('ranks it before the rest, changing only the old head’s `after`', async () => {
+      const uuids = await Promise.all(contents.map(uuidOf))
+      await hold({ source, spot, content: incoming, now, first: true })
+      expect(await ranked(spot)).toEqual([incoming, ...contents])
+      expect(await afters(spot)).toEqual({
+        [incoming]: undefined,
+        [contents[0]]: await uuidOf(incoming),
+        [contents[1]]: uuids[0],
+        [contents[2]]: uuids[1],
+      })
+    })
+
+    it('still ranks it last without `first`', async () => {
+      await hold({ source, spot, content: incoming, now })
+      expect(await ranked(spot)).toEqual([...contents, incoming])
+    })
   })
 })
 
