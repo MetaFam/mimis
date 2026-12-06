@@ -234,7 +234,10 @@ const UpdateSchema = v.strictObject(
       v.string('isn’t a string'),
       v.regex(/^0x[0-9a-f]{40}$/, 'isn’t a lowercase address'),
     ),
-    device: v.string('isn’t a string'),
+    device: v.pipe(
+      v.string('isn’t a string'),
+      v.regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, 'isn’t a lowercase uuid'),
+    ),
     sequence: v.pipe(
       v.number(positive), v.safeInteger(positive), v.minValue(1, positive),
     ),

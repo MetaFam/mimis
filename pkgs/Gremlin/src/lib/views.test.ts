@@ -31,6 +31,20 @@ describe('viewOf & queryOf (FR-015)', () => {
     },
   )
 
+  const author = '0x00000000000000000000000000000000000000a1'
+  const device = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
+  it.each<[View, string]>([
+    [SPOTS, ''],
+    [{ screen: 'contents' }, '&contents'],
+    [{ screen: 'content', content: 'u1', version: 'bafyV' }, '&content=u1&version=bafyV'],
+    [{ screen: 'versions', content: 'u1' }, '&versions=u1'],
+    [{ screen: 'best' }, '&best'],
+  ])('writes the published reference first, then %j’s own parameters', (view, rest) => {
+    expect(queryOf(view, { author, device })).toBe(`?author=${author}&device=${device}${rest}`)
+    expect(queryOf(view, { author })).toBe(`?author=${author}${rest}`)
+    expect(viewOf(params(queryOf(view, { author, device })))).toEqual(view)
+  })
+
   it('prefers versions, then content, then contents', () => {
     expect(viewOf(params('?versions=a&content=b&contents')))
     .toEqual({ screen: 'versions', content: 'a' })

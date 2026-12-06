@@ -4,12 +4,14 @@
   import FileBrowser from './FileBrowser.svelte'
   import relocations, { follow } from '#lib/relocations.svelte.js'
   import { SPOTS, type View } from '#lib/views.js'
+  import type { Published } from '#lib/links.js'
 
   let {
     path = $bindable([]),
     query = $bindable(''),
     view = $bindable(SPOTS),
     me = null,
+    published = null,
     hidden = false,
     onerror = () => {},
     log = () => {},
@@ -18,6 +20,8 @@
     query?: string
     view?: View
     me?: string | null
+    /** Show this author’s published tree, read-only. */
+    published?: Published | null
     hidden?: boolean
     onerror?: (msg: string) => void
     log?: (msg: unknown) => void
@@ -35,10 +39,10 @@
 
 <section id="browse" {hidden}>
   <nav id="crumbs">
-    <Breadcrumbs bind:path bind:view address={me} {onerror}/>
+    <Breadcrumbs bind:path bind:view address={me} {published} {onerror}/>
   </nav>
   <section id="files">
-    <FileBrowser bind:path bind:query bind:view {me} {onerror} {log}/>
+    <FileBrowser bind:path bind:query bind:view {me} {published} {onerror} {log}/>
   </section>
 </section>
 

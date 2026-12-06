@@ -1,14 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render } from 'vitest-browser-svelte'
+import { cleanup, render } from 'vitest-browser-svelte'
 import { userEvent } from 'vitest/browser'
 import { flushSync } from 'svelte'
 import { error } from '@sveltejs/kit'
 import type { Listing } from '#lib/remotes/listing.remote.js'
 
-const { listing, searchSpots, receiveUpdate, moved } = vi.hoisted(() => ({
+const { listing, searchSpots, receiveUpdate, moved, published, myDevice, state } = vi.hoisted(() => ({
+  state: { page: { params: { path: 'a' }, url: new URL('http://localhost/a/') } },
+  published: vi.fn<(where: { author: string, device?: string, path: Array<string> }) => Promise<unknown>>(() => Promise.resolve({
+    head: 'bafyHead',
+    layers: ['s1'],
+    contents: [],
+    children: [{ name: 'readme', ids: ['s2'], parents: ['s1'], contents: [], container: false, childCount: 0 }],
+    mounts: [],
+    unresolved: [],
+  })),
+  myDevice: vi.fn(() => Promise.resolve({ device: '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', published: true })),
   moved: { count: 0 },
   receiveUpdate: vi.fn(),
-  listing: vi.fn(() => Object.assign(
+  listing: vi.fn<(where?: { path: Array<string> }) => Promise<Listing> & { refresh: () => void }>(() => Object.assign(
     Promise.resolve<Listing>({ layers: [1], contents: [], children: [] }),
     { refresh: vi.fn() },
   )),
@@ -21,8 +31,10 @@ const { listing, searchSpots, receiveUpdate, moved } = vi.hoisted(() => ({
   })),
 }))
 
-vi.mock('#lib/components/SIWE.svelte', () => import('./SIWE.stub.svelte'))
+vi.mock('#lib/components/SIWE.svelte', () => import('#lib/components/SIWE.stub.svelte'))
 vi.mock('#lib/remotes/listing.remote.js', () => ({ listing }))
+vi.mock('#lib/remotes/published.remote.js', () => ({ published, publishedVersions: vi.fn(() => Promise.resolve([])) }))
+vi.mock('#lib/remotes/myDevice.remote.js', () => ({ myDevice }))
 vi.mock('#lib/remotes/searchSpots.remote.js', () => ({ searchSpots }))
 vi.mock('#lib/remotes/receiveUpdate.remote.js', () => ({ receiveUpdate }))
 vi.mock('#lib/remotes/notices.remote.js', () => ({
@@ -49,13 +61,12 @@ vi.mock('#lib/remotes/versions.remote.js', () => ({
     { cid: 'bafyOld', size: 1, createdAt: '2026-11-01T00:00:00.000Z', published: true, current: false, authors: ['0xa'] },
   ])),
 }))
-vi.mock('$app/navigation', () => ({ goto: vi.fn(), afterNavigate: vi.fn() }))
-vi.mock('$app/state', () => ({
-  page: { params: { path: 'a' }, url: new URL('http://localhost/a/') },
-}))
+vi.mock('$app/navigation', () => ({ goto: vi.fn(), afterNavigate: vi.fn(), refreshAll: vi.fn(async () => {}) }))
+vi.mock('$app/state', () => state)
 
 const Page = (await import('./+page.svelte')).default
-const { session } = await import('./SIWE.stub.svelte')
+const Bounded = (await import('./Bounded.stub.svelte')).default
+const { wallet: session } = await import('#lib/components/SIWE.stub.svelte')
 
 const field = () => (
   document.querySelector<HTMLInputElement>('#actions input[type="search"]')!
@@ -86,6 +97,7 @@ const moveSecondPaneToRoot = async () => {
 }
 
 beforeEach(async () => {
+  Object.assign(session, { me: '0xabc', mounted: 0, opened: 0 })
   await render(Page)
   // The first render waits on the listing, so it lands a tick later.
   await vi.waitFor(() => expect(field()).not.toBeNull())
@@ -93,6 +105,33 @@ beforeEach(async () => {
 
 afterEach(() => {
   document.body.innerHTML = ''
+})
+
+describe('the welcome view (US1)', () => {
+  it('shows in place of a 401, before SvelteKit’s route boundary shows the error', async () => {
+    document.body.innerHTML = ''
+    session.me = null
+    const resolving = listing.getMockImplementation()!
+    listing.mockImplementation(() => Object.assign(
+      Promise.reject(error(401, 'Unauthorized: No valid session cookie or bearer token found.')),
+      { refresh: vi.fn() },
+    ))
+    try {
+      await render(Bounded)
+      await vi.waitFor(() => expect(document.querySelector('.welcome')).not.toBeNull())
+      expect(document.body.textContent).not.toMatch(/Unauthorized/)
+      expect(document.querySelector('.route-error')).toBeNull()
+    } finally {
+      listing.mockImplementation(resolving)
+    }
+  })
+
+  it('never shows with a session (FR-006)', async () => {
+    document.body.innerHTML = ''
+    await render(Bounded)
+    await vi.waitFor(() => expect(field()).not.toBeNull())
+    expect(document.querySelector('.welcome')).toBeNull()
+  })
 })
 
 describe('searching from the actions menu', () => {
@@ -418,5 +457,231 @@ describe('addresses (US5)', () => {
     await vi.waitFor(() => expect(screenIn(1)).toBe('C'))
     expect(screenIn()).toBe('B')
     expect(goto).not.toHaveBeenCalled()
+  })
+})
+
+const AUTHOR = `0x${'a1'.repeat(20)}`
+const DEVICE = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
+const action = (name: string) => (
+  [...document.querySelectorAll<HTMLButtonElement>('#actions button')]
+  .find((button) => button.textContent?.trim() === name)
+)
+/** Renders `Page`, or `Component`, afresh at `url`. */
+const at = async (url: string, Component: Parameters<typeof render>[0] = Page) => {
+  cleanup()
+  document.body.innerHTML = ''
+  const parsed = new URL(url, 'http://localhost')
+  state.page.url = parsed
+  state.page.params.path = decodeURI(parsed.pathname).replace(/^\/|\/$/g, '')
+  published.mockClear()
+  listing.mockClear()
+  await render(Component)
+}
+const navigation = async () => vi.mocked(await import('$app/navigation'))
+const TREE_CHANGING = ['Add Directory', 'Import Files', 'Import Directory', 'Publish…', 'Record Update']
+
+describe('a published link (US2)', () => {
+  afterEach(() => {
+    state.page.url = new URL('http://localhost/a/')
+    state.page.params.path = 'a'
+    myDevice.mockClear()
+  })
+
+  it('shows the device’s published tree, with nothing to change it', async () => {
+    await at(`/docs/?author=${AUTHOR}&device=${DEVICE}`)
+    await vi.waitFor(() => expect(published).toHaveBeenCalledWith({ author: AUTHOR, device: DEVICE, path: ['docs'] }))
+    await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
+    expect(listing).not.toHaveBeenCalled()
+    for(const name of TREE_CHANGING) expect(action(name)).toBeUndefined()
+  })
+
+  it('shows a compact welcome without a session, mounting one wallet (FR-015, R2)', async () => {
+    session.me = null
+    await at(`/docs/?author=${AUTHOR}&device=${DEVICE}`)
+    await vi.waitFor(() => expect(document.querySelector('.welcome.compact')).not.toBeNull())
+    await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
+    expect(session.mounted).toBe(1)
+    document.querySelector<HTMLButtonElement>('.welcome button')!.click()
+    session.signIn('0xabc')
+    await vi.waitFor(() => expect(document.querySelector('.welcome')).toBeNull())
+    expect(session.mounted).toBe(1)
+    await vi.waitFor(() => expect(action('Copy Mïmis Link')).toBeDefined())
+  })
+
+  it.each([
+    `?device=${DEVICE}`,
+    `?author=0x123&device=${DEVICE}`,
+    `?author=${AUTHOR}&device=laptop`,
+  ])('says %s is incomplete or malformed, reading nothing', async (query) => {
+    await at(`/docs/${query}`)
+    await vi.waitFor(() => expect(document.body.textContent).toContain('This link is incomplete or malformed.'))
+    // Only the menu’s check of whether the signed-in user’s own path is published.
+    expect(published.mock.calls.filter(([{ author }]) => author !== '0xabc')).toEqual([])
+    expect(listing).not.toHaveBeenCalled()
+  })
+
+  it('opens a ?link= at its site URL, in place of the address', async () => {
+    const { goto } = await navigation()
+    goto.mockClear()
+    await at(`/?link=${encodeURIComponent(`web+mimis://${AUTHOR}@${DEVICE}/docs/`)}`)
+    await vi.waitFor(() => expect(goto).toHaveBeenCalledWith(
+      `/docs/?author=${AUTHOR}&device=${DEVICE}`, { replaceState: true },
+    ))
+  })
+
+  it('says when a ?link= isn’t one', async () => {
+    await at('/?link=nonsense')
+    await vi.waitFor(() => expect(
+      [...document.querySelectorAll('dialog p')].map((p) => p.textContent)
+    ).toContain('That isn’t a Mïmis link.'))
+  })
+
+  it('goes to a link submitted in the search field, rather than searching (FR-019)', async () => {
+    await at('/a/')
+    await vi.waitFor(() => expect(field()).not.toBeNull())
+    const { goto } = await navigation()
+    goto.mockClear()
+    type(`mimis://${AUTHOR}@${DEVICE}/docs/`)
+    field().form!.requestSubmit()
+    await vi.waitFor(() => expect(goto).toHaveBeenCalledWith(`/docs/?author=${AUTHOR}&device=${DEVICE}`))
+    await vi.waitFor(() => expect(field().value).toBe(''))
+  })
+})
+
+describe('copying a link (FR-017, R9)', () => {
+  let writeText: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+  })
+  afterEach(() => {
+    myDevice.mockImplementation(() => Promise.resolve({ device: DEVICE, published: true }))
+    published.mockClear()
+  })
+
+  it('copies both forms of the path as published', async () => {
+    await vi.waitFor(() => expect(action('Copy Mïmis Link')?.disabled).toBe(false))
+    expect(published).toHaveBeenCalledWith({ author: '0xabc', device: DEVICE, path: ['a'] })
+    action('Copy Mïmis Link')!.click()
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`mïmis://0xabc@${DEVICE}/a/`))
+    action('Copy Link')!.click()
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`${location.origin}/a/?author=0xabc&device=${DEVICE}`))
+  })
+
+  it('can’t copy before the device has published', async () => {
+    myDevice.mockImplementation(() => Promise.resolve({ device: DEVICE, published: false }))
+    await at('/a/')
+    await vi.waitFor(() => expect(action('Copy Mïmis Link')).toBeDefined())
+    expect(action('Copy Mïmis Link')!.disabled).toBe(true)
+    expect(action('Copy Link')!.disabled).toBe(true)
+  })
+
+  it('can’t copy a path that isn’t published', async () => {
+    published.mockImplementationOnce(() => Promise.resolve({ missing: 'path', nearest: [] }))
+    await at('/a/')
+    await vi.waitFor(() => expect(action('Copy Mïmis Link')).toBeDefined())
+    expect(action('Copy Mïmis Link')!.disabled).toBe(true)
+    expect(action('Copy Link')!.disabled).toBe(true)
+  })
+})
+
+describe('a link with no device (US6)', () => {
+  afterEach(() => {
+    state.page.url = new URL('http://localhost/a/')
+    state.page.params.path = 'a'
+  })
+
+  it('reads every device’s tree, with nothing to change it & a welcome without a session', async () => {
+    session.me = null
+    await at(`/docs/?author=${AUTHOR}`)
+    await vi.waitFor(() => expect(published).toHaveBeenCalledWith({ author: AUTHOR, path: ['docs'] }))
+    for(const name of TREE_CHANGING) expect(action(name)).toBeUndefined()
+    await vi.waitFor(() => expect(document.querySelector('.welcome.compact')).not.toBeNull())
+  })
+})
+
+describe('a deep link without a session (US3)', () => {
+  afterEach(() => {
+    state.page.url = new URL('http://localhost/a/')
+    state.page.params.path = 'a'
+  })
+
+  it('lands on the linked path once signed in', async () => {
+    const resolving = listing.getMockImplementation()!
+    let signedIn = false
+    listing.mockImplementation((where) => (
+      signedIn ? resolving(where) : Object.assign(Promise.reject(error(401, 'Unauthorized.')), { refresh: vi.fn() })
+    ))
+    const { goto } = await navigation()
+    try {
+      session.me = null
+      goto.mockClear()
+      await at('/media/book/by/', Bounded)
+      await vi.waitFor(() => expect(document.querySelector('.welcome')).not.toBeNull())
+      signedIn = true
+      listing.mockClear()
+      document.querySelector<HTMLButtonElement>('.welcome button')!.click()
+      session.signIn('0xabc')
+      await vi.waitFor(() => expect(listing).toHaveBeenCalledWith({ path: ['media', 'book', 'by'] }))
+      await vi.waitFor(() => expect(document.querySelector('.welcome')).toBeNull())
+      expect(goto).not.toHaveBeenCalled()
+    } finally {
+      listing.mockImplementation(resolving)
+    }
+  })
+})
+
+describe('a session that ends (US5)', () => {
+  afterEach(() => {
+    state.page.url = new URL('http://localhost/a/')
+    state.page.params.path = 'a'
+  })
+
+  const rejecting = () => {
+    const resolving = listing.getMockImplementation()!
+    listing.mockImplementation(() => Object.assign(Promise.reject(error(401, 'Unauthorized.')), { refresh: vi.fn() }))
+    return () => listing.mockImplementation(resolving)
+  }
+
+  it('refreshes the own tree on signing out, which then welcomes', async () => {
+    const { refreshAll } = await navigation()
+    await at('/a/', Bounded)
+    await vi.waitFor(() => expect(field()).not.toBeNull())
+    refreshAll.mockClear()
+    const restore = rejecting()
+    try {
+      session.signOut()
+      await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledTimes(1))
+      document.querySelector<HTMLAnchorElement>('#crumbs ol > li a')!.click()
+      await vi.waitFor(() => expect(document.querySelector('.welcome')).not.toBeNull())
+    } finally {
+      restore()
+    }
+  })
+
+  it('leaves a published view alone (US5-3)', async () => {
+    const { refreshAll } = await navigation()
+    await at(`/docs/?author=${AUTHOR}&device=${DEVICE}`, Bounded)
+    await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
+    refreshAll.mockClear()
+    session.signOut()
+    await vi.waitFor(() => expect(document.querySelector('.welcome.compact')).not.toBeNull())
+    expect(refreshAll).not.toHaveBeenCalled()
+    expect(document.body.textContent).toMatch(/readme/)
+  })
+
+  it('welcomes a visitor whose session expired at the next path', async () => {
+    await at('/a/', Bounded)
+    await vi.waitFor(() => expect(field()).not.toBeNull())
+    const restore = rejecting()
+    // Expired on the server: a wallet mounted from now on finds no session.
+    session.me = null
+    try {
+      document.querySelector<HTMLAnchorElement>('#crumbs ol > li a')!.click()
+      await vi.waitFor(() => expect(document.querySelector('.welcome')).not.toBeNull())
+      expect(document.querySelector('.welcome.compact')).toBeNull()
+      expect(document.querySelector('.route-error')).toBeNull()
+    } finally {
+      restore()
+    }
   })
 })

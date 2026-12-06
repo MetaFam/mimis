@@ -151,6 +151,11 @@ describe('recordUpdate', () => {
       await refused({ ...update, contents: await build([], blocks) }, 'contents isn’t a field of an Update')
     })
 
+    it.each(['laptop', uuidV7().toUpperCase()])('refuses an Update from device %j, which can’t be linked to', async (named) => {
+      const update = await updateOf(await signed())
+      await refused({ ...update, device: named }, 'device isn’t a lowercase uuid')
+    })
+
     it('refuses an Update whose author was changed (US4-3)', async () => {
       const update = await updateOf(await signed())
       await refused({ ...update, author: testAccount().address.toLowerCase() }, 'the signature isn’t author’s')

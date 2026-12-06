@@ -231,3 +231,16 @@ describe('ChoicesTable', () => {
     await vi.waitFor(() => expect(refresh).toHaveBeenCalled())
   })
 })
+
+describe('a published Spot’s choices (R6)', () => {
+  it('shows the listing’s Contents, with no ranking, moving or adding', async () => {
+    ranking.mockClear()
+    await render(ChoicesTable, {
+      props: { path: ['a'], contents, href: () => '/a/', open, published: { author: '0xa', device: 'd' } },
+    })
+    await vi.waitFor(() => expect(document.querySelectorAll('table.choices tbody tr')).toHaveLength(2))
+    expect(ranking).not.toHaveBeenCalled()
+    expect(document.querySelectorAll('tr[draggable="true"]')).toHaveLength(0)
+    expect(document.querySelector('.move, input[type="file"]')).toBeNull()
+  })
+})

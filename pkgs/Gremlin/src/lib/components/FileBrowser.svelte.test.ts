@@ -10,6 +10,11 @@ import { versions } from '#lib/remotes/versions.remote.js'
 
 type Listed = (where?: { path: Array<string> }) => Promise<Listing> & { refresh: () => void }
 
+const { published, publishedVersions } = vi.hoisted(() => ({
+  published: vi.fn<(where: { author: string, device?: string, path: Array<string> }) => Promise<unknown>>(),
+  publishedVersions: vi.fn(() => Promise.resolve([])),
+}))
+
 const {
   listing, refresh, searchSpots, deleteSpot, renameSpot, drops,
 } = vi.hoisted(() => {
@@ -43,6 +48,7 @@ const {
 })
 
 vi.mock('#lib/remotes/listing.remote.js', () => ({ listing }))
+vi.mock('#lib/remotes/published.remote.js', () => ({ published, publishedVersions }))
 vi.mock('#lib/remotes/searchSpots.remote.js', () => ({ searchSpots }))
 vi.mock('#lib/remotes/deleteSpot.remote.js', () => ({ deleteSpot }))
 vi.mock('#lib/remotes/renameSpot.remote.js', () => ({ renameSpot }))
@@ -1229,5 +1235,160 @@ describe('the item menu reaches C & E (US3)', () => {
     expect(prevented).toBe(false)
     expect(menu().matches(':popover-open')).toBe(false)
     expect(screen()).toBe('A')
+  })
+})
+
+const AUTHOR = `0x${'a1'.repeat(20)}`
+const DEVICE = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
+const OTHER = '0190a1b2-0000-7000-8000-000000000002'
+const file = (uuid: string, extra = {}) => (
+  { id: uuid, uuid, cid: `bafy${uuid}`, type: 'text/plain', size: 1, spot: 's3', versions: 1, ...extra }
+)
+const publishedListing = () => ({
+  head: 'bafyHead',
+  layers: ['s1'],
+  contents: [],
+  children: [
+    { name: 'notes', ids: ['s2'], parents: ['s1'], contents: [], container: true, childCount: 1 },
+    { name: 'readme', ids: ['s3'], parents: ['s1'], contents: [file('c1')], container: false, childCount: 0 },
+  ],
+  mounts: [{ target: 't1', creator: '0xbbb' }, { name: 'kittens', target: 't2', creator: '0xccc' }],
+  unresolved: [{ uuid: 'p1', type: 'image/png', target: 't3', creator: '0xddd' }],
+})
+const showPublished = async (
+  { result = publishedListing() as unknown, path = ['docs'], device = DEVICE as string | null } = {},
+) => {
+  published.mockResolvedValue(result)
+  await render(FileBrowser, {
+    props: { path, published: { author: AUTHOR, ...(device ? { device } : {}) } },
+  })
+  await vi.waitFor(() => expect(published).toHaveBeenCalled())
+  await vi.waitFor(() => expect(document.querySelector('nav.details')!.textContent!.trim()).not.toBe(''))
+}
+
+describe('a published listing (US2, R6)', () => {
+  beforeEach(() => {
+    published.mockReset()
+    listing.mockClear()
+  })
+
+  it('reads what’s published, never the working listing', async () => {
+    await showPublished()
+    await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
+    expect(published).toHaveBeenCalledWith({ author: AUTHOR, device: DEVICE, path: ['docs'] })
+    expect(listing).not.toHaveBeenCalled()
+  })
+
+  it('offers nothing to drag, no menu & no rename or delete', async () => {
+    await showPublished()
+    await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
+    expect(document.querySelectorAll('[draggable="true"]')).toHaveLength(0)
+    const tile = document.querySelector<HTMLElement>('nav.details li')!
+    const opened = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    tile.dispatchEvent(opened)
+    expect(opened.defaultPrevented).toBe(false)
+    expect(document.querySelector('menu.context')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/Rename|Delete/)
+  })
+
+  it('lists mounts & unresolved proxies with their creators, as text', async () => {
+    await showPublished()
+    await vi.waitFor(() => expect(document.querySelector('.elsewhere')).not.toBeNull())
+    const mounts = [...document.querySelectorAll('.mounts li')].map((li) => li.textContent!.replace(/\s+/g, ' ').trim())
+    expect(mounts).toEqual(['A layer, from 0xbbb', 'kittens, from 0xccc'])
+    expect(document.querySelector('.unresolved li')!.textContent).toMatch(/image\/png of 0xddd’s/)
+    expect(document.querySelectorAll('.elsewhere a')).toHaveLength(0)
+  })
+
+  it('keeps the author & device in its links', async () => {
+    await showPublished()
+    await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
+    const hrefs = [...document.querySelectorAll<HTMLAnchorElement>('nav.details a[href]')].map(({ href }) => href)
+    expect(hrefs.length).toBeGreaterThan(0)
+    for(const href of hrefs) expect(href).toContain(`?author=${AUTHOR}&device=${DEVICE}`)
+  })
+
+  it.each([
+    [{ missing: 'author' }, 'Nothing has been published by this address.'],
+    [{ missing: 'updates' }, 'Nothing has been published from this device.'],
+    [{ missing: 'path', nearest: ['docs'] }, '“docs/nope” isn’t in this author’s published files.'],
+  ])('says what’s missing for %j', async (result, message) => {
+    await showPublished({ result, path: ['docs', 'nope'] })
+    await vi.waitFor(() => expect(document.querySelector('.missing')).not.toBeNull())
+    expect(document.querySelector('.missing')!.textContent!.replace(/\s+/g, ' ')).toContain(message)
+    const nearest = document.querySelector<HTMLAnchorElement>('.missing a')
+    if(result.missing === 'path') {
+      expect(new URL(nearest!.href).pathname + new URL(nearest!.href).search)
+      .toBe(`/docs/?author=${AUTHOR}&device=${DEVICE}`)
+    } else {
+      expect(nearest).toBeNull()
+    }
+  })
+})
+
+describe('a conglomeration (US6)', () => {
+  const conglomeration = (extra = {}) => ({
+    conglomeration: true,
+    devices: [
+      { device: OTHER, head: 'bafy2', at: '2026-12-02T00:00:00.000Z' },
+      { device: DEVICE, head: 'bafy1', at: '2026-12-01T00:00:00.000Z' },
+    ],
+    children: [
+      { name: 'notes', ids: ['n2'], parents: ['d2'], contents: [], container: true, childCount: 1, devices: [OTHER] },
+      {
+        name: 'same', ids: ['s2', 's1'], parents: ['d2'], container: false, childCount: 0, devices: [OTHER, DEVICE],
+        contents: [file('c2', { device: OTHER }), file('c1', { device: DEVICE })],
+      },
+    ],
+    contents: [],
+    mounts: [],
+    unresolved: [],
+    ...extra,
+  })
+  const rows = () => [...document.querySelectorAll<HTMLTableRowElement>('.conglomeration table.files tbody tr')]
+
+  beforeEach(() => {
+    published.mockReset()
+  })
+
+  it('names a device the author doesn’t have, & only then', async () => {
+    await showPublished({ result: conglomeration({ unknown: DEVICE }), device: DEVICE })
+    await vi.waitFor(() => expect(document.querySelector('.conglomeration')).not.toBeNull())
+    expect(document.querySelector('.conglomeration .note')!.textContent!.replace(/\s+/g, ' ').trim())
+    .toBe(`This address has no device ${DEVICE}; showing everything it has published here.`)
+    cleanup()
+    published.mockClear()
+    await showPublished({ result: conglomeration(), device: null })
+    await vi.waitFor(() => expect(document.querySelector('.conglomeration')).not.toBeNull())
+    expect(document.querySelector('.conglomeration .note')).toBeNull()
+    expect(published).toHaveBeenCalledWith({ author: AUTHOR, path: ['docs'] })
+  })
+
+  it('lists each folder once, opening its conglomeration', async () => {
+    await showPublished({ result: conglomeration(), device: null })
+    await vi.waitFor(() => expect(document.querySelector('.folders')).not.toBeNull())
+    const folders = [...document.querySelectorAll<HTMLAnchorElement>('.folders a')]
+    expect(folders.map(({ textContent }) => textContent)).toEqual(['notes/'])
+    expect(new URL(folders[0].href).pathname + new URL(folders[0].href).search).toBe(`/docs/notes/?author=${AUTHOR}`)
+  })
+
+  it('gives each device’s file its own row, opening that device’s view', async () => {
+    await showPublished({ result: conglomeration(), device: null })
+    await vi.waitFor(() => expect(rows()).toHaveLength(2))
+    const [first, second] = rows()
+    const cells = (row: HTMLTableRowElement) => [...row.cells].map(({ textContent }) => textContent!.trim())
+    expect(cells(first).slice(0, 3)).toEqual(['same', 'text/plain', OTHER.slice(0, 8)])
+    expect(first.querySelector('.device')!.getAttribute('title')).toBe(OTHER)
+    expect(first.querySelector('time')!.getAttribute('datetime')).toBe('2026-12-02T00:00:00.000Z')
+    expect(cells(second)[2]).toBe(DEVICE.slice(0, 8))
+    const link = new URL(first.querySelector<HTMLAnchorElement>('a')!.href)
+    expect(link.pathname + link.search).toBe(`/docs/same/?author=${AUTHOR}&device=${OTHER}&content=c2`)
+  })
+
+  it('offers nothing to drag & no menu', async () => {
+    await showPublished({ result: conglomeration(), device: null })
+    await vi.waitFor(() => expect(rows()).toHaveLength(2))
+    expect(document.querySelectorAll('[draggable="true"]')).toHaveLength(0)
+    expect(document.querySelector('menu.context')).toBeNull()
   })
 })

@@ -11,7 +11,8 @@ const { statics: __ } = gremlin.process
 export interface Version {
   cid: string
   size: number
-  createdAt: string
+  /** Absent for a published version, whose Blob carries no time. */
+  createdAt?: string
   published: boolean
   /** The Blob no other names as `previous`. */
   current: boolean

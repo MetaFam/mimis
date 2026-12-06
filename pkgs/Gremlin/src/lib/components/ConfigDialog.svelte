@@ -53,6 +53,15 @@
         />
       </label>
     </fieldset>
+    {#if typeof navigator.registerProtocolHandler === 'function'}
+      <fieldset>
+        <legend>Mïmis Links</legend>
+        <button
+          type="button"
+          onclick={() => navigator.registerProtocolHandler('web+mimis', `${location.origin}/?link=%s`)}
+        >Open Mïmis links here</button>
+      </fieldset>
+    {/if}
     <fieldset>
       <legend>IPFS Settings</legend>
       <label>

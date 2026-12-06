@@ -2,10 +2,12 @@
   import { resolve } from '$app/paths'
   import RenameDialog from './RenameDialog.svelte'
   import { listing, type Listing } from '#lib/remotes/listing.remote.js'
+  import { published as readPublished } from '#lib/remotes/published.remote.js'
+  import type { Published } from '#lib/links.js'
   import { dropGenerator, navigateOnClick, toHTTP } from '#lib'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
   import {
-    CONTENTS, SPOTS, screenOf, type View,
+    CONTENTS, SPOTS, queryOf, screenOf, type View,
   } from '#lib/views.js'
   import root from '#assets/root.svg'
 
@@ -13,36 +15,48 @@
     path = $bindable([]),
     view = $bindable(SPOTS),
     address = null,
+    published = null,
     onerror = () => {},
   }: {
     path: string[]
     view?: View
     address: string | null
+    /** The crumbs of this author’s published tree, read-only. */
+    published?: Published | null
     onerror?: (msg: string) => void
   } = $props()
   let selected = $state<number | null>(null)
   /** The crumbs, the root’s & those after it, up to the one renamed. */
   let renaming = $state<Array<string> | null>(null)
-
   /** A thumbnail of the best Content, if it shows, or its type’s icon. */
   const iconOf = ({ type, cid }: Listing['contents'][number]) => {
     const { icon, glyph, displayable } = iconFor(type as KnownTypes)
     return displayable ? [toHTTP({ cid }), glyph] : [icon, glyph]
   }
 
+  /** What the last crumb holds, if it’s there to hold anything. */
+  const hereAt = async (path: Array<string>) => {
+    if(!published) return listing({ path })
+    const result = await readPublished({ ...published, path })
+    return 'missing' in result ? null : result
+  }
+  const inert = () => {}
+
   const theContents = (count: number, name: string) => (
     `${count === 1 ? 'the Content' : `the ${count} Contents`} of “${name}”`
   )
 </script>
 
+<!-- eslint-disable svelte/no-navigation-without-resolve -- Crumbs’ hrefs are resolved, with the published reference’s query after them. -->
+
 <ol>
   {#each { length: path.length + 1 }, idx}
     {@const toHere = path.slice(0, idx)}
     {@const whole = `${toHere.join('/')}${idx > 0 ? '/' : ''}`}
-    {@const { source, target } = dropGenerator({ path: () => toHere })}
-    {@const decoded = decodeURI(toHere.at(-1) ?? '¡ℍ𝕖𝕣𝕖!')}
+    {@const { source, target } = published ? { source: inert, target: inert } : dropGenerator({ path: () => toHere })}
+    {@const decoded = decodeURI(toHere.at(-1) ?? '¡ℍ𝕖𝕣𝕖!' as 'Here')}
     {@const last = idx === path.length}
-    {@const here = last ? await listing({ path }) : null}
+    {@const here = last ? await hereAt(path) : null}
     {@const inContents = here != null && screenOf(here, view).screen !== 'A'}
     <li
       class:expanded={selected === idx}
@@ -55,8 +69,8 @@
         selected = selected === idx ? null : idx
       }}>⇨</button>
       <a
-        href={resolve(whole)}
-        title={idx === 0 ? (address ?? '𝙍𝙤𝙤𝙩') : decoded}
+        href={`${resolve(whole)}${queryOf(SPOTS, published ?? undefined)}`}
+        title={idx === 0 ? (published?.author ?? address ?? '𝙍𝙤𝙤𝙩') : decoded}
         onclick={navigateOnClick(
           {
             target: toHere,
@@ -74,7 +88,7 @@
           />
         {:else}
           <span
-            draggable="true"
+            draggable={published ? undefined : 'true'}
             use:source
           >{decoded}{inContents ? '' : '/'}</span>
         {/if}
@@ -82,7 +96,7 @@
       {#if here && here.contents.length > 0}
         {@render facet(here, decoded, inContents)}
       {/if}
-      {#if idx > 0 && address}
+      {#if idx > 0 && address && !published}
         <button
           class="rename"
           title="Rename “{decoded}”"
@@ -102,7 +116,7 @@
 {/if}
 
 {#snippet facet(
-  { contents, children }: Listing, name: string, inContents: boolean
+  { contents, children }: Pick<Listing, 'contents' | 'children'>, name: string, inContents: boolean
 )}
   {@const [icon, glyph] = iconOf(contents[0])}
   {@const count = contents.length}
@@ -190,7 +204,6 @@
       }
     }
   }
-
 
   :global(.dragover.cp > a::after) {
     content: ' +';

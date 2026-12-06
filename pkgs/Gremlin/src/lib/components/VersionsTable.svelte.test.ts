@@ -22,6 +22,14 @@ const { versions, version } = vi.hoisted(() => {
 
 vi.mock('#lib/remotes/versions.remote.js', () => ({ versions }))
 
+const { publishedVersions } = vi.hoisted(() => ({
+  publishedVersions: vi.fn(() => Promise.resolve([
+    { cid: 'bafyP2', size: 2, published: true, current: true, authors: ['0xa'] },
+    { cid: 'bafyP1', size: 1, published: true, current: false, authors: ['0xa'] },
+  ])),
+}))
+vi.mock('#lib/remotes/published.remote.js', () => ({ publishedVersions }))
+
 const content = {
   id: 7, uuid: 'u7', cid: 'bafyV3', type: 'image/png', size: 3072, spot: 2, versions: 3,
 }
@@ -85,5 +93,17 @@ describe('VersionsTable (US4)', () => {
     expect(rows).toHaveLength(50)
     const box = document.querySelector<HTMLElement>('[data-screen="E"]')!
     expect(box.scrollHeight).toBeGreaterThan(box.clientHeight)
+  })
+})
+
+describe('a published Content’s versions (R7)', () => {
+  it('reads them from the device’s published tree, without saved times', async () => {
+    const published = { author: '0xa', device: 'd1' }
+    await render(VersionsTable, { props: { path: ['a', 'hat'], content, href, open, onerror, published } })
+    await vi.waitFor(() => expect(document.querySelectorAll('[data-screen="E"] tbody tr')).toHaveLength(2))
+    expect(publishedVersions).toHaveBeenCalledWith({ ...published, path: ['a', 'hat'], content: 'u7' })
+    expect(versions).not.toHaveBeenCalled()
+    expect(document.querySelector('tbody tr a')!.textContent).toBe('…bafyP2'.slice(0, 1) + 'bafyP2'.slice(-8))
+    expect(document.querySelector('tbody time')).toBeNull()
   })
 })

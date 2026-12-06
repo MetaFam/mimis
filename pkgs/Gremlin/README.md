@@ -87,6 +87,16 @@ As with most containers, if you just want to poke around the file system:
 docker exec -it authed-janusgraph /bin/bash
 ```
 
+## Mïmis links
+
+A Mïmis link names a path in what an author has published from one of their devices: `mïmis://<address>@<device>/path/`, where `<address>` is the author’s Ethereum address & `<device>` the UUID of the device that published it. `mimis://` & `web+mimis://` are the same link, for places that won’t take the `ï`.
+
+On the site, the same link is `https://<site>/path/?author=<address>&device=<device>`. It shows the path as of that device’s latest published Update, read-only, & needs no sign-in: everything published is public & signed.
+
+A link with no device, `mïmis://<address>/path/` or `?author=<address>` alone, or one naming a device the author doesn’t have, lists everything the author has published at that path, from every device. Folders appear once; each file is listed with the device it came from, & opens that device’s view of it.
+
+To have the browser open Mïmis links on this site, choose “Open Mïmis links here” in Settings. A link pasted into the search field opens too.
+
 ## Use Cases
 
 The data is Mïmis is custom structured to support a variety of different applications.

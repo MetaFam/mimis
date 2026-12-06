@@ -618,6 +618,10 @@ The history of a single representation is found by comparing `representations` b
 
 The history of something deleted first requires finding the last `Update` that still references it.
 
+### Published links
+
+A Mïmis link, `mïmis://<address>@<device>/path/`, is read without a session. The site follows `User{address}` −USES→ `Device{uuid}` −COMMITS→ `Updates` −SPANS→ `Update`, takes the `Update` with the greatest `sequence` as the head, & from there reads only published, content-addressed blocks, never the working graph. A link with no device, or one the author doesn’t have, reads the head of each of the author’s devices & lists them side by side. So that every recorded `Update` can be linked to, an `Update`’s `device` must be a lowercase UUID.
+
 ## Nodes Summary
 
 ### Janus Graph

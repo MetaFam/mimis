@@ -33,16 +33,52 @@ export const byKey = <T>(key: (item: T) => string) => (a: T, b: T) => (
 type Entry = Record<string, unknown>
 type Version = { uuid: string, previous?: CID, root?: true } & Record<string, unknown>
 
+/** A published Spot folded from its versions, without its children’s. */
+export interface Folded extends Omit<Tree, 'children'> {
+  uuid: string
+  /** Each child’s name & the version its entry links. */
+  contains: Array<{ path: string, target: CID }>
+}
+
+/**
+ * The most recently used of up to `size` values, made by `make` on a
+ * miss. A promise that rejects is forgotten, so a failed read is
+ * tried again.
+ */
+export function lru<K, V>(size: number) {
+  const items = new Map<K, V>()
+  return (key: K, make: () => V) => {
+    if(items.has(key)) {
+      const value = items.get(key)!
+      items.delete(key)
+      items.set(key, value)
+      return value
+    }
+    const value = make()
+    items.set(key, value)
+    if(value instanceof Promise) {
+      value.catch(() => {
+        if(items.get(key) === value) items.delete(key)
+      })
+    }
+    if(items.size > size) items.delete(items.keys().next().value!)
+    return value
+  }
+}
+
+const memo = <K, V>() => lru<K, Promise<V>>(Infinity)
+
+/** Each Update’s own `spots` index, by the Update’s CID. */
+const indexes = lru<string, Promise<Map<string, CID>>>(1024)
+
 /**
  * The tree published by the Update chain ending at `head`, read from
- * blocks alone, as contracts/documents.md’s “Reading” describes. A
- * proxy shows its target as published in its creator’s tree, if
- * `heads` has the creator’s latest Update.
+ * blocks alone, as contracts/documents.md’s “Reading” describes, &
+ * only as far as it’s asked for.
  */
-export async function rebuild(
-  { head, blocks, heads = new Map() }:
-  { head: CID, blocks: Pick<Blocks, 'get'>, heads?: Map<string, CID> },
-): Promise<Tree> {
+export function publishedReader(
+  { head, blocks }: { head: CID, blocks: Pick<Blocks, 'get'> },
+) {
   const cache = new Map<string, unknown>()
   const read = async <T>(cid: CID) => {
     const at = cid.toString()
@@ -127,68 +163,100 @@ export async function rebuild(
     }
   }
 
-  /** The tree an Update chain publishes, with its proxies unresolved. */
-  const treeFrom = async (chain: Array<{ cid: CID, update: Update }>) => {
-    const latest = new Map<string, CID>()
-    for(const { update } of chain) {
-      for(const [uuid, cid] of await list(update.spots, blocks)) latest.set(uuid, cid)
-    }
+  const once = memo<string, unknown>()
+  const updates = () => (
+    once('updates', () => updatesFrom(head)) as Promise<Array<{ cid: CID, update: Update }>>
+  )
 
-    const [first] = chain
-    const indexed = await list(first.update.spots, blocks)
-    const unmarked = new Error(`No root in Update ${first.cid}.`)
-    if(indexed.length !== 1) throw unmarked
-    const [[rootUuid, rootVersion]] = indexed
-    let oldest = await read<Version>(rootVersion)
-    while(oldest.previous) oldest = await read<Version>(oldest.previous)
-    if(oldest.root !== true) throw unmarked
+  const indexOf = ({ cid, update }: { cid: CID, update: Update }) => (
+    indexes(cid.toString(), async () => new Map(await list(update.spots, blocks)))
+  )
 
-    const spotAt = async (uuid: string, target: CID): Promise<Tree> => {
+  /** Each Spot’s newest version in the chain. */
+  const latest = () => (
+    once('latest', async () => {
+      const newest = new Map<string, CID>()
+      for(const each of await updates()) {
+        for(const [uuid, version] of await indexOf(each)) newest.set(uuid, version)
+      }
+      return newest
+    }) as Promise<Map<string, CID>>
+  )
+
+  const folds = memo<string, Folded>()
+  const spotAt = (uuid: string, target: CID) => (
+    folds(`${uuid} ${target}`, async () => {
       const entries = await fold(
-        latest.get(uuid) ?? target, ['contains', 'mounts', 'contents'],
+        (await latest()).get(uuid) ?? target, ['contains', 'mounts', 'contents'],
       )
-      const tree: Tree = { contents: [], mounts: [], linked: [], children: {} }
-      for(const entry of entries('contents')) tree.contents.push(await contentOf(entry))
+      const spot: Folded = { uuid, contents: [], mounts: [], linked: [], contains: [] }
+      for(const entry of entries('contents')) spot.contents.push(await contentOf(entry))
       for(const { uuid, path, target: mounted, creator, order } of entries('mounts')) {
         const by = creator ? { creator: creator as string } : {}
         if(path == null) {
-          tree.mounts.push({ target: mounted as string, ...by, order: order as number })
+          spot.mounts.push({ target: mounted as string, ...by, order: order as number })
         } else {
-          tree.linked.push({
+          spot.linked.push({
             uuid: uuid as string, path: path as string, target: mounted as string, ...by,
           })
         }
       }
       for(const { path, target: child } of entries('contains')) {
-        const { uuid: childUuid } = await read<Version>(child as CID)
-        tree.children[path as string] = await spotAt(childUuid, child as CID)
+        spot.contains.push({ path: path as string, target: child as CID })
       }
-      tree.contents = rank(tree.contents)
-      tree.mounts.sort(byKey(({ target }) => target))
-      tree.linked.sort(byKey(({ uuid }) => uuid))
-      return tree
-    }
+      spot.contents = rank(spot.contents)
+      spot.mounts.sort(byKey(({ target }) => target))
+      spot.linked.sort(byKey(({ uuid }) => uuid))
+      return spot
+    })
+  )
 
-    return spotAt(rootUuid, rootVersion)
+  /** The Spot a `contains` entry names, at its newest version. */
+  const childOf = async ({ target }: Folded['contains'][number]) => (
+    spotAt((await read<Version>(target)).uuid, target)
+  )
+
+  const root = () => (
+    once('root', async () => {
+      const [first] = await updates()
+      const indexed = [...await indexOf(first)]
+      const unmarked = new Error(`No root in Update ${first.cid}.`)
+      if(indexed.length !== 1) throw unmarked
+      const [[rootUuid, rootVersion]] = indexed
+      let oldest = await read<Version>(rootVersion)
+      while(oldest.previous) oldest = await read<Version>(oldest.previous)
+      if(oldest.root !== true) throw unmarked
+      return spotAt(rootUuid, rootVersion)
+    }) as Promise<Folded>
+  )
+
+  /**
+   * The Spots from the root down `path`, or the segment at which the
+   * path leaves the tree.
+   */
+  const at = async (path: Array<string>): Promise<{ spots: Array<Folded> } | { missing: number }> => {
+    const spots = [await root()]
+    for(const [n, name] of path.entries()) {
+      const entry = spots.at(-1)!.contains.find(({ path }) => path === name)
+      if(!entry) return { missing: n }
+      spots.push(await childOf(entry))
+    }
+    return { spots }
   }
 
-  const chain = await updatesFrom(head)
-  const own = chain[0].update.author
-  const tree = await treeFrom(chain)
+  /** The whole tree, with its proxies unresolved. */
+  const tree = () => (
+    once('tree', async () => {
+      const walk = async (spot: Folded): Promise<Tree> => {
+        const children: Record<string, Tree> = {}
+        for(const entry of spot.contains) children[entry.path] = await walk(await childOf(entry))
+        const { contents, mounts, linked } = spot
+        return { contents: contents.map((content) => ({ ...content })), mounts, linked, children }
+      }
+      return walk(await root())
+    }) as Promise<Tree>
+  )
 
-  const creators = new Map<string, Promise<{ chain: typeof chain, tree?: Promise<Tree> }>>()
-  const creatorAt = (address: string) => {
-    if(!creators.has(address)) {
-      creators.set(address, (async () => {
-        const head = heads.get(address)!
-        const chain = await updatesFrom(head)
-        const { author } = chain[0].update
-        if(author !== address) throw new Error(`Update ${head} is by ${author}, not ${address}.`)
-        return { chain }
-      })())
-    }
-    return creators.get(address)!
-  }
   const find = (tree: Tree, uuid: string): Content | undefined => {
     const here = tree.contents.find((content) => content.uuid === uuid)
     if(here) return here
@@ -200,18 +268,15 @@ export async function rebuild(
   }
 
   /**
-   * Content `target` as published by `address`. There’s no index of
-   * Contents, so the Spot that held it when the proxy was written is
-   * looked up, which reads only the index nodes on its key’s path. If
-   * the target has moved since, or that Spot was never indexed, the
-   * creator’s whole tree is searched.
+   * Content `target` as published here. There’s no index of Contents,
+   * so the Spot that held it when the proxy was written is looked up,
+   * which reads only the index nodes on its key’s path. If the target
+   * has moved since, or that Spot was never indexed, the whole tree is
+   * searched.
    */
-  const lookup = async (address: string, target: string, spot?: string) => {
-    if(address === own) return find(tree, target)
-    if(!heads.has(address)) return undefined
-    const creator = await creatorAt(address)
+  const lookup = async (target: string, spot?: string) => {
     if(spot) {
-      for(const { update } of creator.chain.toReversed()) {
+      for(const { update } of (await updates()).toReversed()) {
         const version = await get(update.spots, spot, blocks)
         if(!version) continue
         const entry = (await fold(version, ['contents']))('contents').find(({ uuid }) => (
@@ -221,28 +286,74 @@ export async function rebuild(
         break
       }
     }
-    creator.tree ??= treeFrom(creator.chain)
-    return find(await creator.tree, target)
+    return find(await tree(), target)
   }
 
-  const resolve = async (
-    proxy: Content, address: string, seen: Set<string>,
-  ): Promise<Array<Blob> | undefined> => {
-    if(proxy.mounts.length === 0) return proxy.blobs
-    if(proxy.mounts.length > 1) {
-      throw new Error(`Content ${proxy.uuid} mounts ${proxy.mounts.length} targets.`)
+  const author = async () => (await updates())[0].update.author
+
+  return { updates, latest, spotAt, childOf, at, tree, lookup, author }
+}
+
+export type Reader = ReturnType<typeof publishedReader>
+
+/**
+ * A proxy’s target’s representations, followed through the published
+ * tree `readerOf` gives for each address, if it knows one.
+ */
+export async function shownBy(
+  proxy: Content,
+  address: string,
+  readerOf: (address: string) => Promise<Reader | undefined>,
+  seen = new Set([proxy.uuid]),
+): Promise<Array<Blob> | undefined> {
+  if(proxy.mounts.length === 0) return proxy.blobs
+  if(proxy.mounts.length > 1) {
+    throw new Error(`Content ${proxy.uuid} mounts ${proxy.mounts.length} targets.`)
+  }
+  const [{ target, spot, creator = address }] = proxy.mounts
+  if(seen.has(target)) return undefined
+  const found = await (await readerOf(creator))?.lookup(target, spot)
+  return found && shownBy(found, creator, readerOf, new Set([...seen, target]))
+}
+
+/**
+ * The reader of `head`, once its first Update is known to be by
+ * `address`.
+ */
+export async function authoredBy(reader: Reader, head: CID, address: string) {
+  const author = await reader.author()
+  if(author !== address) throw new Error(`Update ${head} is by ${author}, not ${address}.`)
+  return reader
+}
+
+/**
+ * The tree published by the Update chain ending at `head`. A proxy
+ * shows its target as published in its creator’s tree, if `heads` has
+ * the creator’s latest Update.
+ */
+export async function rebuild(
+  { head, blocks, heads = new Map() }:
+  { head: CID, blocks: Pick<Blocks, 'get'>, heads?: Map<string, CID> },
+): Promise<Tree> {
+  const own = publishedReader({ head, blocks })
+  const tree = await own.tree()
+  const address = await own.author()
+  const creators = new Map<string, Promise<Reader>>()
+  const readerOf = async (creator: string) => {
+    if(creator === address) return own
+    const at = heads.get(creator)
+    if(!at) return undefined
+    if(!creators.has(creator)) {
+      creators.set(creator, authoredBy(publishedReader({ head: at, blocks }), at, creator))
     }
-    const [{ target, spot, creator = address }] = proxy.mounts
-    if(seen.has(target)) return undefined
-    const found = await lookup(creator, target, spot)
-    return found && resolve(found, creator, new Set([...seen, target]))
+    return creators.get(creator)
   }
   const proxies = (tree: Tree): Array<Content> => [
     ...tree.contents.filter(({ mounts }) => mounts.length > 0),
     ...Object.values(tree.children).flatMap(proxies),
   ]
   for(const proxy of proxies(tree)) {
-    const shows = await resolve(proxy, own, new Set([proxy.uuid]))
+    const shows = await shownBy(proxy, address, readerOf)
     if(shows) proxy.shows = shows
   }
   return tree

@@ -19,6 +19,12 @@ const { listing, searchSpots, renameSpot } = vi.hoisted(() => ({
 }))
 
 vi.mock('#lib/remotes/listing.remote.js', () => ({ listing }))
+vi.mock('#lib/remotes/published.remote.js', () => ({
+  published: vi.fn(() => Promise.resolve({
+    head: 'bafyH', layers: ['s'], contents: [], children: [], mounts: [], unresolved: [],
+  })),
+  publishedVersions: vi.fn(() => Promise.resolve([])),
+}))
 vi.mock('#lib/remotes/searchSpots.remote.js', () => ({ searchSpots }))
 vi.mock('#lib/remotes/renameSpot.remote.js', () => ({ renameSpot }))
 vi.mock('#lib/remotes/ranking.remote.js', () => ({
@@ -208,5 +214,19 @@ describe('which side of a Spot the breadcrumbs show', () => {
     await vi.waitFor(() => expect(crumbs()).toHaveLength(2))
     await vi.waitFor(() => expect(name()).toBe('a/'))
     expect(facet()!.getAttribute('aria-pressed')).toBe('false')
+  })
+})
+
+describe('a published FileView (US2)', () => {
+  it('keeps the author & device in its crumbs’ links', async () => {
+    const author = `0x${'a1'.repeat(20)}`
+    const device = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
+    await render(FileView, { props: { path: ['docs', 'notes'], me: null, published: { author, device } } })
+    await vi.waitFor(() => expect(document.querySelectorAll('#crumbs a')).toHaveLength(3))
+    for(const { href } of document.querySelectorAll<HTMLAnchorElement>('#crumbs a')) {
+      expect(new URL(href).search).toBe(`?author=${author}&device=${device}`)
+    }
+    expect(document.querySelectorAll('#crumbs .rename, #crumbs [draggable="true"]')).toHaveLength(0)
+    expect(listing).not.toHaveBeenCalled()
   })
 })

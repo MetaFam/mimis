@@ -35,17 +35,32 @@ export function viewOf(params: Pick<URLSearchParams, 'get' | 'has'>): View {
   return SPOTS
 }
 
-export function queryOf(view: View) {
+const paramsOf = (view: View): Array<[string, string]> => {
   switch(view.screen) {
-    case 'spots': return ''
-    case 'contents': return '?contents'
-    case 'best': return '?best'
-    case 'versions': return `?${new URLSearchParams({ versions: view.content })}`
-    case 'content': {
-      const { content, version } = view
-      return `?${new URLSearchParams({ content, ...(version ? { version } : {}) })}`
-    }
+    case 'spots': return []
+    case 'contents': return [['contents', '']]
+    case 'best': return [['best', '']]
+    case 'versions': return [['versions', view.content]]
+    case 'content': return [
+      ['content', view.content], ...(view.version ? [['version', view.version] as [string, string]] : []),
+    ]
   }
+}
+
+/**
+ * `view` as a query, after the published reference, if there is one.
+ * A flag, such as `contents`, is written bare.
+ */
+export function queryOf(view: View, published?: { author: string, device?: string }) {
+  const params: Array<[string, string]> = [
+    ...(published ? [['author', published.author] as [string, string]] : []),
+    ...(published?.device ? [['device', published.device] as [string, string]] : []),
+    ...paramsOf(view),
+  ]
+  if(params.length === 0) return ''
+  return `?${params.map(([key, value]) => (
+    value === '' ? key : new URLSearchParams([[key, value]]).toString()
+  )).join('&')}`
 }
 
 /**

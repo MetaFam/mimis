@@ -9,9 +9,14 @@
   import SearchResults from './SearchResults.svelte'
   import { deleteSpot } from '#lib/remotes/deleteSpot.remote.js'
   import {
-    listing, type Child, type Content,
+    listing, type Child, type Content, type Listing,
   } from '#lib/remotes/listing.remote.js'
   import { versions } from '#lib/remotes/versions.remote.js'
+  import {
+    published as readPublished, publishedVersions,
+    type Conglomeration, type Missing, type PublishedListing,
+  } from '#lib/remotes/published.remote.js'
+  import type { Published } from '#lib/links.js'
   import { dropGenerator, menuOn, navigateOnClick, toHTTP } from '#lib'
   import settings, { type DetailsView } from '#lib/settings.svelte.js'
   import { sizeOf } from '#lib/size.js'
@@ -26,6 +31,7 @@
     query = $bindable(''),
     view = $bindable(SPOTS),
     me = null,
+    published = null,
     onerror = () => {},
     log = () => {},
    }: {
@@ -34,13 +40,15 @@
     view?: View
     /** The signed-in user’s address. */
     me?: string | null
+    /** What’s shown is this author’s published tree, read-only. */
+    published?: Published | null
     onerror?: (msg: string) => void
     log?: (msg: unknown) => void
   } = $props()
 
   // Files dropped anywhere on a page of Contents are alternatives. A
   // page of what a Spot CONTAINS takes them in as Spots named for them.
-  const { source: dropSource, target: dropTarget } = (
+  const dropped = (
     dropGenerator({
       path: () => path,
       log,
@@ -50,16 +58,54 @@
       },
     })
   )
+  /** A published tree takes no drops & gives no drags. */
+  const inert = () => {}
+  const dropSource = (node: HTMLElement) => (published ? undefined : dropped.source(node))
+  const dropTarget = (node: HTMLElement) => (published ? undefined : dropped.target(node))
+  const reference = () => published ?? undefined
 
-  /** Where `next` is shown, at this path. */
-  const addressOf = (next: View) => (
-    `${resolve(path.length > 0 ? `${path.join('/')}/` : '')}${queryOf(next)}`
+  /** The listing at this path, or what’s published there. */
+  const listed = (): Promise<Listing | PublishedListing | Missing | Conglomeration> => (
+    published ? readPublished({ ...published, path }) : listing({ path })
+  )
+
+  const isPublished = (here: Listing | PublishedListing): here is PublishedListing => 'head' in here
+
+  /** Where `next` is shown, at `at`. */
+  const addressOf = (next: View, at = path, by = reference()) => (
+    `${resolve(at.length > 0 ? `${at.join('/')}/` : '')}${queryOf(next, by)}`
   )
 
   /** Whether the Content has a version `cid`, which the listing can’t say. */
   const hasVersion = async ({ uuid }: Content, cid: string) => (
-    (await versions({ path, content: uuid })).some((version) => version.cid === cid)
+    (
+      published
+      ? await publishedVersions({ ...published, device: published.device!, path, content: uuid })
+      : await versions({ path, content: uuid })
+    ).some((version) => version.cid === cid)
   )
+
+  /** The time `device`’s latest Update says it was made. */
+  const timeOf = ({ devices }: Conglomeration, device: string) => (
+    devices.find((each) => each.device === device)?.at
+  )
+  const stamp = (at?: string) => (
+    at ? new Date(at).toLocaleString('sv-SE').replace(/-/g, '/').replace(' ', '@') : ''
+  )
+
+  /** A conglomeration’s folders, & a row for each device’s file. */
+  function partsOfConglomeration(result: Conglomeration) {
+    const files = [
+      ...result.contents.map((content) => ({ name: path.at(-1) ?? '⨷', at: path, content })),
+      ...result.children.flatMap(({ name, contents }) => (
+        contents.map((content) => ({ name, at: [...path, name], content }))
+      )),
+    ]
+    return {
+      folders: result.children.filter(({ contents }) => contents.length === 0),
+      files,
+    }
+  }
 
   function layout(next: DetailsView) {
     settings.detailsView = next
@@ -210,10 +256,10 @@
       name,
       label: name,
       at: [...path, name],
-      href: resolve([...path, name].join('/')) as string,
+      href: `${resolve([...path, name].join('/'))}${queryOf(SPOTS, reference())}`,
       go: enter,
-      menu: menuFor(editable) as ((evt: MouseEvent) => void) | undefined,
-      drag: { id, from } as { id: Id, from: Id } | null,
+      menu: (published ? undefined : menuFor(editable)) as ((evt: MouseEvent) => void) | undefined,
+      drag: (published ? null : { id, from }) as { id: Id, from: Id } | null,
       childCount: childCount as number | null,
       moved,
       named: name as string | null,
@@ -234,7 +280,7 @@
       at: path,
       href: addressOf(BEST),
       go: () => view = BEST,
-      menu: menuFor({ target: path, contents: true, content: best }),
+      menu: published ? undefined : menuFor({ target: path, contents: true, content: best }),
       drag: null,
       childCount: null,
       moved: undefined,
@@ -255,174 +301,274 @@
   class="details"
   use:dropTarget
   oncontextmenu={(evt) => {
-    if(evt.ctrlKey) openMenu(evt, { target: path })
+    if(evt.ctrlKey && !published) openMenu(evt, { target: path })
   }}
 >
   {#if partsOf(query).length > 0}
     <SearchResults bind:path={() => path, enter} bind:query/>
   {:else}
-    {@const here = await listing({ path })}
-    {@const { contents } = here}
-    {@const tiles = [
-      ...(here.children.length > 0 && contents.length > 0 ? [ownTile(contents)] : []),
-      ...here.children.map(tileFor),
-    ]}
-    {@const shown = screenOf(here, view)}
-    <div class="views" role="group" aria-label="View as">
-      <button
-        title="Icons"
-        aria-pressed={settings.detailsView !== 'table'}
-        onclick={() => layout('icons')}
-      >▦</button>
-      <button
-        title="Table"
-        aria-pressed={settings.detailsView === 'table'}
-        onclick={() => layout('table')}
-      >☰</button>
-    </div>
-    {#if shown.screen === 'E'}
-      {@const { uuid } = shown.content}
-      <VersionsTable
-        {path}
-        content={shown.content}
-        href={({ cid }) => addressOf({ screen: 'content', content: uuid, version: cid })}
-        open={({ cid }) => view = { screen: 'content', content: uuid, version: cid }}
-        {onerror}
-      />
-    {:else if shown.screen === 'C'}
-      {@render contentsTable(contents, shown.gone)}
-    {:else if shown.screen === 'B' || shown.screen === 'D'}
-      {@const version = shown.screen === 'D' ? shown.version : undefined}
-      {@const back = version ? { screen: 'versions', content: shown.content.uuid } as const : CONTENTS}
-      {@const older = version != null && version !== shown.content.cid}
-      {#if older && !(await hasVersion(shown.content, version))}
-        {@render contentsTable(contents, version)}
-      {:else}
-        <div class="content" data-screen={shown.screen}>
-          {#if older}
-            <p class="older">An older version</p>
+    {@const result = await listed()}
+    {#if 'missing' in result}
+      {@render missing(result)}
+    {:else if 'conglomeration' in result}
+      {@render conglomeration(result)}
+    {:else}
+      {@const here = result}
+      {@const { contents } = here}
+      {@const tiles = [
+        ...(here.children.length > 0 && contents.length > 0 ? [ownTile(contents)] : []),
+        ...here.children.map(tileFor),
+      ]}
+      {@const shown = screenOf(here, view)}
+      <div class="views" role="group" aria-label="View as">
+        <button
+          title="Icons"
+          aria-pressed={settings.detailsView !== 'table'}
+          onclick={() => layout('icons')}
+        >▦</button>
+        <button
+          title="Table"
+          aria-pressed={settings.detailsView === 'table'}
+          onclick={() => layout('table')}
+        >☰</button>
+      </div>
+      {#if shown.screen === 'E'}
+        {@const { uuid } = shown.content}
+        <VersionsTable
+          {path}
+          {published}
+          content={shown.content}
+          href={({ cid }) => addressOf({ screen: 'content', content: uuid, version: cid })}
+          open={({ cid }) => view = { screen: 'content', content: uuid, version: cid }}
+          {onerror}
+        />
+      {:else if shown.screen === 'C'}
+        {@render contentsTable(contents, shown.gone)}
+      {:else if shown.screen === 'B' || shown.screen === 'D'}
+        {@const version = shown.screen === 'D' ? shown.version : undefined}
+        {@const back = version ? { screen: 'versions', content: shown.content.uuid } as const : CONTENTS}
+        {@const older = version != null && version !== shown.content.cid}
+        {#if older && !(await hasVersion(shown.content, version))}
+          {@render contentsTable(contents, version)}
+        {:else}
+          <div class="content" data-screen={shown.screen}>
+            {#if older}
+              <p class="older">An older version</p>
+            {/if}
+            <ContentView
+              content={shown.content}
+              {version}
+              name={path.at(-1) ?? ''}
+              href={addressOf(back)}
+              open={() => view = back}
+              menu={published ? undefined : menuFor({ target: path, contents: true, content: shown.content })}
+              drag={published ? inert : dropSource}
+            />
+          </div>
+        {/if}
+      {:else if settings.detailsView === 'table'}
+        <div class="table" data-screen="A">
+          {#if tiles.length > 0}
+            <table class="entries">
+              <thead>
+                <tr>
+                  <th scope="col"><span class="hidden">Icon</span></th>
+                  <th scope="col">Name</th>
+                  <th scope="col">Type</th>
+                  <th class="count" scope="col">Choices</th>
+                  <th class="count" scope="col">Children</th>
+                  <th class="count" scope="col">Size</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each tiles as {
+                  key, own, name, label, at, href, go, menu, drag, choices, childCount, size,
+                  src, alt, type, moved, named, moves,
+                } (key)}
+                  {@const { target } = published ? { target: inert } : dropGenerator({
+                    path: () => at,
+                    log,
+                    placement: () => 'entry',
+                    named,
+                    ...(moves ? {} : { moves }),
+                  })}
+                  <tr
+                    class:own
+                    class:moved
+                    use:target
+                    use:dragAs={drag}
+                    draggable={drag ? 'true' : undefined}
+                    data-kind={drag ? 'spot' : undefined}
+                    data-id={drag?.id}
+                    data-from={drag?.from}
+                    {...(menu ? menuOn(menu) : {})}
+                  >
+                    <td class="icon">
+                      {#if src}
+                        <img {src} {alt} draggable="false"/>
+                      {:else}
+                        <span aria-hidden="true">{alt}</span>
+                      {/if}
+                    </td>
+                    <td>
+                      <a
+                        {href}
+                        title={label}
+                        aria-label={own ? label : undefined}
+                        onclick={navigateOnClick({ target: at, set: go, ...(menu ? { menu } : {}) })}
+                      >{name}</a>{#if moved}<b
+                        class="moved-badge"
+                        title="Moved by its owner"
+                      >⚠</b>{/if}</td>
+                    <td class="type">{type ?? 'folder'}</td>
+                    <td class="count">{choices}</td>
+                    <td class="count">{childCount ?? ''}</td>
+                    <td class="count">{size == null ? '' : sizeOf(size)}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
           {/if}
-          <ContentView
-            content={shown.content}
-            {version}
-            name={path.at(-1) ?? ''}
-            href={addressOf(back)}
-            open={() => view = back}
-            menu={menuFor({ target: path, contents: true, content: shown.content })}
-            drag={dropSource}
-          />
         </div>
-      {/if}
-    {:else if settings.detailsView === 'table'}
-      <div class="table" data-screen="A">
-        {#if tiles.length > 0}
-          <table class="entries">
-            <thead>
-              <tr>
-                <th scope="col"><span class="hidden">Icon</span></th>
-                <th scope="col">Name</th>
-                <th scope="col">Type</th>
-                <th class="count" scope="col">Choices</th>
-                <th class="count" scope="col">Children</th>
-                <th class="count" scope="col">Size</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each tiles as {
-                key, own, name, label, at, href, go, menu, drag, choices, childCount, size,
-                src, alt, type, moved, named, moves,
-              } (key)}
-                {@const { target } = dropGenerator({
-                  path: () => at,
-                  log,
-                  placement: () => 'entry',
-                  named,
-                  ...(moves ? {} : { moves }),
-                })}
-                <tr
-                  class:own
-                  class:moved
-                  use:target
+      {:else}
+        <ul data-screen="A">
+          {#each tiles as {
+            key, own, name, label, at, href, go, menu, drag, choices, src, alt, moved, named, moves,
+          } (key)}
+            {@const { target } = published ? { target: inert } : dropGenerator({
+              path: () => at,
+              log,
+              placement: () => 'entry',
+              named,
+              ...(moves ? {} : { moves }),
+            })}
+            <li
+              class:own
+              class:moved
+              use:target
+              {...(menu ? menuOn(menu) : {})}
+            >
+              <a
+                {href}
+                title={label}
+                aria-label={own ? label : undefined}
+                onclick={navigateOnClick({ target: at, set: go, ...(menu ? { menu } : {}) })}
+              >
+                <img
+                  {src}
+                  {alt}
                   use:dragAs={drag}
-                  draggable={drag ? 'true' : undefined}
                   data-kind={drag ? 'spot' : undefined}
                   data-id={drag?.id}
                   data-from={drag?.from}
-                  {...(menu ? menuOn(menu) : {})}
-                >
-                  <td class="icon">
-                    {#if src}
-                      <img {src} {alt} draggable="false"/>
-                    {:else}
-                      <span aria-hidden="true">{alt}</span>
-                    {/if}
-                  </td>
-                  <td>
-                    <a
-                      {href}
-                      title={label}
-                      aria-label={own ? label : undefined}
-                      onclick={navigateOnClick({ target: at, set: go, ...(menu ? { menu } : {}) })}
-                    >{name}</a>{#if moved}<b
-                      class="moved-badge"
-                      title="Moved by its owner"
-                    >⚠</b>{/if}</td>
-                  <td class="type">{type ?? 'folder'}</td>
-                  <td class="count">{choices}</td>
-                  <td class="count">{childCount ?? ''}</td>
-                  <td class="count">{size == null ? '' : sizeOf(size)}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        {/if}
-      </div>
-    {:else}
-      <ul data-screen="A">
-        {#each tiles as {
-          key, own, name, label, at, href, go, menu, drag, choices, src, alt, moved, named, moves,
-        } (key)}
-          {@const { target } = dropGenerator({
-            path: () => at,
-            log,
-            placement: () => 'entry',
-            named,
-            ...(moves ? {} : { moves }),
-          })}
-          <li
-            class:own
-            class:moved
-            use:target
-            {...(menu ? menuOn(menu) : {})}
-          >
-            <a
-              {href}
-              title={label}
-              aria-label={own ? label : undefined}
-              onclick={navigateOnClick({ target: at, set: go, ...(menu ? { menu } : {}) })}
-            >
-              <img
-                {src}
-                {alt}
-                use:dragAs={drag}
-                data-kind={drag ? 'spot' : undefined}
-                data-id={drag?.id}
-                data-from={drag?.from}
-                draggable={drag ? 'true' : 'false'}
-              />
-              <span class="resource">{name}</span>
-              {#if choices > 1}
-                <b class="choices" title="{choices} choices">{choices}</b>
-              {/if}
-              {#if moved}
-                <b class="moved-badge" title="Moved by its owner">⚠</b>
-              {/if}
-            </a>
-          </li>
-        {/each}
-      </ul>
+                  draggable={drag ? 'true' : 'false'}
+                />
+                <span class="resource">{name}</span>
+                {#if choices > 1}
+                  <b class="choices" title="{choices} choices">{choices}</b>
+                {/if}
+                {#if moved}
+                  <b class="moved-badge" title="Moved by its owner">⚠</b>
+                {/if}
+              </a>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if isPublished(here) && shown.screen === 'A'}
+        {@render elsewhere(here.mounts, here.unresolved)}
+      {/if}
     {/if}
   {/if}
+  {#snippet elsewhere(
+    mounts: Array<PublishedListing['mounts'][number] & { device?: string }>,
+    unresolved: Array<PublishedListing['unresolved'][number] & { device?: string }>,
+  )}
+    {#if mounts.length > 0 || unresolved.length > 0}
+      <section class="elsewhere">
+        {#if mounts.length > 0}
+          <h2>Mounted from other trees</h2>
+          <ul class="mounts">
+            {#each mounts as { name, target, creator, device } (`${device} ${name} ${target}`)}
+              <li>
+                {name ?? 'A layer'}, from {creator ?? 'this author'}{#if device}
+                  <span class="device" title={device}> on {device.slice(0, 8)}</span>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if unresolved.length > 0}
+          <h2>Not found in their creators’ published trees</h2>
+          <ul class="unresolved">
+            {#each unresolved as { uuid, type, creator, device } (`${device} ${uuid}`)}
+              <li>
+                A {type} of {creator ?? 'this author'}’s{#if device}
+                  <span class="device" title={device}> on {device.slice(0, 8)}</span>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
+    {/if}
+  {/snippet}
+  {#snippet missing(result: Missing)}
+    <p role="status" class="missing">
+      {#if result.missing === 'author'}
+        Nothing has been published by this address.
+      {:else if result.missing === 'updates'}
+        Nothing has been published from this device.
+      {:else if result.missing === 'path'}
+        “{path.join('/')}” isn’t in this author’s published files.
+        <a href={addressOf(SPOTS, result.nearest)}>Go to “/{result.nearest.join('/')}”.</a>
+      {/if}
+    </p>
+  {/snippet}
+  {#snippet conglomeration(result: Conglomeration)}
+    {@const { folders, files } = partsOfConglomeration(result)}
+    {@const author = { author: published!.author }}
+    <div class="conglomeration" data-screen="A">
+      {#if result.unknown}
+        <p role="status" class="note">
+          This address has no device {result.unknown}; showing everything it has published here.
+        </p>
+      {/if}
+      {#if folders.length > 0}
+        <ul class="folders">
+          {#each folders as { name } (name)}
+            <li><a href={addressOf(SPOTS, [...path, name], author)}>{name}/</a></li>
+          {/each}
+        </ul>
+      {/if}
+      {#if files.length > 0}
+        <table class="files">
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Type</th>
+              <th scope="col">Device</th>
+              <th scope="col">Published</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each files as { name, at, content } (`${content.device} ${content.uuid}`)}
+              {@const when = timeOf(result, content.device)}
+              <tr>
+                <td><a href={addressOf(
+                  { screen: 'content', content: content.uuid }, at, { ...author, device: content.device },
+                )}>{name}</a></td>
+                <td class="type">{content.type}</td>
+                <td class="device" title={content.device}>{content.device.slice(0, 8)}</td>
+                <td><time datetime={when}>{stamp(when)}</time></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {/if}
+      {@render elsewhere(result.mounts, result.unresolved)}
+    </div>
+  {/snippet}
   {#snippet contentsTable(contents: Array<Content>, gone?: string)}
     <div class="table" data-screen="C">
       {#if gone}
@@ -433,37 +579,40 @@
       <ChoicesTable
         {path}
         {contents}
+        {published}
         href={({ uuid }) => addressOf({ screen: 'content', content: uuid })}
         open={({ uuid }) => view = { screen: 'content', content: uuid }}
-        menu={(evt, content) => openMenu(evt, { target: path, content })}
+        menu={published ? undefined : (evt, content) => openMenu(evt, { target: path, content })}
         {onerror}
       />
     </div>
   {/snippet}
-  <menu class="context" popover bind:this={contextMenu}>
-    <li><button onclick={editInVSCode}>
-      Edit /{contextPath.join('/')} in VS Code
-    </button></li>
-    {#if context.contents}
-      <li><button onclick={openContents}>Contents</button></li>
-    {/if}
-    {#if context.content}
-      <li><button onclick={openVersions}>Versions</button></li>
-    {/if}
-    {#if contextTile && me}
-      <li><button onclick={renameTile}>
-        Rename “{contextTile.name}”…
+  {#if !published}
+    <menu class="context" popover bind:this={contextMenu}>
+      <li><button onclick={editInVSCode}>
+        Edit /{contextPath.join('/')} in VS Code
       </button></li>
-    {/if}
-    {#if contextTile?.moved && me}
-      <li><button onclick={resolveMove}>Resolve move…</button></li>
-    {/if}
-    {#if contextTile}
-      <li><button onclick={deleteTile}>
-        Delete “{contextTile.name}”
-      </button></li>
-    {/if}
-  </menu>
+      {#if context.contents}
+        <li><button onclick={openContents}>Contents</button></li>
+      {/if}
+      {#if context.content}
+        <li><button onclick={openVersions}>Versions</button></li>
+      {/if}
+      {#if contextTile && me}
+        <li><button onclick={renameTile}>
+          Rename “{contextTile.name}”…
+        </button></li>
+      {/if}
+      {#if contextTile?.moved && me}
+        <li><button onclick={resolveMove}>Resolve move…</button></li>
+      {/if}
+      {#if contextTile}
+        <li><button onclick={deleteTile}>
+          Delete “{contextTile.name}”
+        </button></li>
+      {/if}
+    </menu>
+  {/if}
   {#if resolving != null}
     <NoticesDialog
       focus={resolving}
@@ -482,6 +631,41 @@
 </nav>
 
 <style>
+  .missing, .conglomeration, .elsewhere {
+    padding: 0.5em 1em;
+  }
+
+  .conglomeration {
+    width: 100%;
+
+    & .folders {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1em;
+      padding: 0;
+      list-style: none;
+    }
+
+    & .files {
+      width: 100%;
+      border-collapse: collapse;
+
+      & th, & td {
+        padding: 0.25em 0.5em;
+        text-align: start;
+        border-bottom: 1px solid #9994;
+      }
+    }
+  }
+
+  .device {
+    font-family: monospace;
+  }
+
+  .elsewhere h2 {
+    font-size: 1em;
+  }
+
   .details {
     position: relative;
     display: flex;

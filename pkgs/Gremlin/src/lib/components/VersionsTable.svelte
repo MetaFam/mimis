@@ -2,6 +2,8 @@
   import { isHttpError } from '@sveltejs/kit'
   import type { Content } from '#lib/remotes/listing.remote.js'
   import { versions, type Version } from '#lib/remotes/versions.remote.js'
+  import { publishedVersions } from '#lib/remotes/published.remote.js'
+  import type { Published } from '#lib/links.js'
   import { navigateOnClick } from '#lib'
   import { sizeOf } from '#lib/size.js'
 
@@ -10,6 +12,7 @@
     content,
     href,
     open,
+    published = null,
     onerror = () => {},
   }: {
     path: Array<string>
@@ -18,13 +21,19 @@
     href: (version: Version) => string
     /** Shows a version on its own. */
     open: (version: Version) => void
+    /** A version of one device’s published tree. */
+    published?: Published | null
     onerror?: (msg: string) => void
   } = $props()
 
   let rows = $state<Array<Version>>([])
 
   $effect(() => {
-    versions({ path, content: content.uuid })
+    (
+      published
+      ? publishedVersions({ ...published, device: published.device!, path, content: content.uuid })
+      : versions({ path, content: content.uuid })
+    )
     .then((found) => rows = found)
     .catch((err) => (
       onerror(isHttpError(err) ? err.body.message : (err as Error).message)
@@ -54,13 +63,13 @@
               onclick={navigateOnClick({
                 target: path, set: () => open(version),
               })}
-            ><time datetime={version.createdAt}>
+            >{#if version.createdAt}<time datetime={version.createdAt}>
               {
                 new Date(version.createdAt)
                 .toLocaleString('sv-SE')
                 .replace(/-/g, '/').replace(' ', '@')
               }
-            </time></a>
+            </time>{:else}<code title={version.cid}>…{version.cid.slice(-8)}</code>{/if}</a>
             {#if version.current}<b class="mark"> current</b>{/if}
           </td>
           <td class="authors">{version.authors.join(', ')}</td>

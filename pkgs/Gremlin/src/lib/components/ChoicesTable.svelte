@@ -5,6 +5,7 @@
   import { addFiles } from '#lib/ipfs.js'
   import { RANK_DRAG, menuOn, navigateOnClick, toHTTP } from '#lib'
   import { sizeOf } from '#lib/size.js'
+  import type { Published } from '#lib/links.js'
 
   let {
     path,
@@ -12,6 +13,7 @@
     href,
     open,
     menu,
+    published = null,
     onerror = () => {},
   }: {
     path: Array<string>
@@ -23,6 +25,8 @@
     open: (content: Content) => void
     /** Opens a Content’s menu. */
     menu?: (evt: MouseEvent, content: Content) => void
+    /** A published Spot’s Contents, which can’t be ranked or added to. */
+    published?: Published | null
     onerror?: (msg: string) => void
   } = $props()
 
@@ -128,6 +132,7 @@
             if(evt.dataTransfer) evt.dataTransfer.effectAllowed = 'move'
           }}
           ondragover={(evt) => {
+            if(published) return
             const types = evt.dataTransfer?.types ?? []
             if(!(ranked && types.includes(RANK_DRAG)) && !types.includes('Files')) return
             evt.preventDefault()
@@ -139,6 +144,7 @@
           ondragend={() => over = null}
           {...(menu ? menuOn((evt) => menu(evt, row)) : {})}
           ondrop={(evt) => {
+            if(published) return
             over = null
             if(evt.dataTransfer?.types.includes('Files')) {
               evt.preventDefault()
@@ -187,14 +193,22 @@
 {/snippet}
 
 <section class="alternatives">
-  {#await ranking({ path })}
+  {#if published}
     {@render table(contents, false)}
-  {:then ranked}
-    {@render table(ranked, true)}
-  {:catch err}
-    {@render table(contents, false)}
-    <p class="note">{message(err)}</p>
-  {/await}
+  {:else}
+    {#await ranking({ path })}
+      {@render table(contents, false)}
+    {:then ranked}
+      {@render table(ranked, true)}
+    {:catch err}
+      {@render table(contents, false)}
+      <p class="note">{message(err)}</p>
+    {/await}
+    {@render adding()}
+  {/if}
+</section>
+
+{#snippet adding()}
   <label>
     Add an alternative…
     <input
@@ -208,7 +222,7 @@
       }}
     />
   </label>
-</section>
+{/snippet}
 
 <style>
   .alternatives {

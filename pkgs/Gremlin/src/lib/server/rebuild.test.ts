@@ -12,7 +12,7 @@ import { arrange, proxy, putRepresentation, retire } from '#lib/server/edits.js'
 import { edgeId } from '#lib/server/janusgraph.js'
 import { relinkContent, relinkSpot } from '#lib/server/moves.js'
 import { commit, prepare } from '#lib/server/publish.js'
-import { rebuild } from '#lib/server/rebuild.js'
+import { publishedReader, rebuild, type Folded, type Tree } from '#lib/server/rebuild.js'
 import { renameSpot } from '#lib/server/renames.js'
 import { stageSpots } from '#lib/server/staging.js'
 import {
@@ -542,5 +542,99 @@ describe('resolving proxies (FR-009, FR-015)', () => {
     const target = await blocks.put(version.bytes)
     const head = await holdingUpdate(blocks, { uuid, type: 'text/plain', target })
     await expect(rebuild({ head, blocks })).rejects.toThrow(`Content ${uuid} mounts 2 targets.`)
+  })
+})
+
+describe('publishedReader (R5)', () => {
+  let blocks: Blocks
+  const publish = async () => {
+    await stageSpots({ source, address, all: true })
+    const ready = await prepare({ source, blocks, address, now })
+    if(ready.nothing) throw new Error('Nothing was prepared.')
+    const signature = await signUpdate(account, {
+      ...ready.typedData,
+      message: { ...ready.typedData.message, sequence: BigInt(ready.typedData.message.sequence) },
+    })
+    return CID.parse((await commit({ source, blocks, address, plan: ready.plan, signature, now })).cid)
+  }
+  const recording = () => {
+    const read: Array<string> = []
+    return {
+      read,
+      blocks: { get: (cid: CID) => { read.push(cid.toString()); return blocks.get(cid) } },
+    }
+  }
+  const node = ({ contents, mounts, linked }: Tree | Folded) => ({ contents, mounts, linked })
+  const spotsAt = async (reader: ReturnType<typeof publishedReader>, path: Array<string>) => {
+    const found = await reader.at(path)
+    if('missing' in found) throw new Error(`${path.join('/')} is missing at ${found.missing}.`)
+    return found.spots
+  }
+
+  beforeEach(() => {
+    blocks = memoryBlocks()
+  })
+
+  it('reads the Spots on a path, & their children, as rebuild() does', { timeout: 120_000 }, async () => {
+    await seedTree(source, {
+      root,
+      tree: { icon: { hat: { 'top.svg': { file: await file('top') }, 'cap.svg': { file: await file('cap') } } }, a: { s: {} } },
+    })
+    const head = await publish()
+    const rebuilt = await rebuild({ head, blocks })
+    const reader = publishedReader({ head, blocks })
+    const [top, icon, hat] = await spotsAt(reader, ['icon', 'hat'])
+    expect(node(top)).toEqual(node(rebuilt))
+    expect(node(icon)).toEqual(node(rebuilt.children.icon))
+    expect(node(hat)).toEqual(node(rebuilt.children.icon.children.hat))
+    expect(top.contains.map(({ path }) => path).sort()).toEqual(Object.keys(rebuilt.children).sort())
+    for(const entry of hat.contains) {
+      expect(node(await reader.childOf(entry))).toEqual(node(rebuilt.children.icon.children.hat.children[entry.path]))
+    }
+    expect(await spotsAt(reader, [])).toEqual([top])
+  })
+
+  it.each([[['nope'], 0], [['icon', 'nope'], 1], [['icon', 'hat', 'top', 'deeper'], 3]])(
+    'gives where %j leaves the tree',
+    { timeout: 60_000 },
+    async (path, missing) => {
+      await seedTree(source, { root, tree: { icon: { hat: { 'top.svg': { file: await file('top') } } } } })
+      expect(await publishedReader({ head: await publish(), blocks }).at(path)).toEqual({ missing })
+    },
+  )
+
+  it('reads nothing again for a path it has read', { timeout: 60_000 }, async () => {
+    await seedTree(source, { root, tree: { icon: { hat: { 'top.svg': { file: await file('top') } } } } })
+    const head = await publish()
+    const { read, blocks: recorder } = recording()
+    const reader = publishedReader({ head, blocks: recorder })
+    await reader.at(['icon', 'hat'])
+    const first = read.length
+    await reader.at(['icon', 'hat'])
+    expect(read).toHaveLength(first)
+  })
+
+  it('lists each Update’s index once, for every reader of its chain', { timeout: 120_000 }, async () => {
+    await seedTree(source, { root, tree: { icon: {} } })
+    const first = await publish()
+    await seedTree(source, { root, tree: { more: {} } })
+    const second = await publish()
+    await publishedReader({ head: first, blocks }).at(['icon'])
+    const { read, blocks: recorder } = recording()
+    await publishedReader({ head: second, blocks: recorder }).at(['icon'])
+    const { spots } = dagCBOR.decode(await blocks.get(first)) as { spots: CID }
+    expect(read).not.toContain(spots.toString())
+  })
+
+  it('folds only the path & its children, never deeper', { timeout: 60_000 }, async () => {
+    await seedTree(source, { root, tree: { a: { b: { c: { 'd.txt': { file: await file('d') } } } } } })
+    const head = await publish()
+    const { read, blocks: recorder } = recording()
+    const reader = publishedReader({ head, blocks: recorder })
+    const [, a] = await spotsAt(reader, ['a'])
+    for(const entry of a.contains) await reader.childOf(entry)
+    const [, , b] = await spotsAt(publishedReader({ head, blocks }), ['a', 'b'])
+    expect(b.contains).toHaveLength(1)
+    expect(read).not.toContain(b.contains[0].target.toString())
   })
 })

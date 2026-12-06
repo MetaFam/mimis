@@ -2,12 +2,14 @@
   import { untrack } from 'svelte'
   import { isHttpError } from '@sveltejs/kit'
   import { page } from '$app/state'
-  import { afterNavigate, goto } from '$app/navigation'
+  import { afterNavigate, goto, refreshAll } from '$app/navigation'
   import { resolve } from '$app/paths'
   import ConfigDialog from '#lib/components/ConfigDialog.svelte'
   import ErrorDialog from '#lib/components/ErrorDialog.svelte'
   import CSSRange from '#lib/components/CSSRange.svelte'
   import SIWE from '#lib/components/SIWE.svelte'
+  import Welcome from '#lib/components/Welcome.svelte'
+  import SessionBoundary from '#lib/components/SessionBoundary.svelte'
   import NewSpot from '#lib/components/NewSpot.svelte'
   import NewFiles from '#lib/components/NewFiles.svelte'
   import ImportDirectoryDialog, {
@@ -19,6 +21,9 @@
   import { graphToCSV } from '#lib/janus2CSV.js'
   import { receiveUpdate } from '#lib/remotes/receiveUpdate.remote.js'
   import { notices } from '#lib/remotes/notices.remote.js'
+  import { myDevice } from '#lib/remotes/myDevice.remote.js'
+  import { published as readPublished } from '#lib/remotes/published.remote.js'
+  import { formatLink, parseLink, publishedOf, siteURL, type Link } from '#lib/links.js'
   import { logHeader, within } from '#lib'
   import { partsOf } from '#lib/search.js'
   import { queryOf, viewOf } from '#lib/views.js'
@@ -30,6 +35,9 @@
     page.params.path?.split('/').filter(Boolean) ?? []
   )
   let view = $state(viewOf(page.url.searchParams))
+  /** The published tree the address names, if it names one. */
+  let reference = $state(publishedOf(page.url.searchParams))
+  const published = $derived(reference === 'malformed' ? null : reference)
   let dualPanes = $state(false)
   let query = $state('')
   let addSpotDialog = $state<HTMLDialogElement>()
@@ -39,6 +47,8 @@
   let configDialog = $state<HTMLDialogElement>()
   let logs = $state<Array<string>>([])
   let whoAmI = $state<string | null>(null)
+  /** A published view without a session offers sign-in above it (FR-015). */
+  const banner = $derived(published != null && !whoAmI)
   let showNotices = $state(false)
 
   logHeader()
@@ -63,6 +73,7 @@
       ?? []
     )
     view = viewOf(to?.url.searchParams ?? new URLSearchParams())
+    reference = publishedOf(to?.url.searchParams ?? new URLSearchParams())
   })
 
   function log(msg: unknown) {
@@ -81,8 +92,66 @@
     const at = resolve(path.length > 0 ? `${path.join('/')}/` : '')
     // `resolve()` takes no query, so the asked-for view rides after it.
     // eslint-disable-next-line svelte/no-navigation-without-resolve
-    goto(`${at}${queryOf(view)}`, { reset: false })
+    goto(`${at}${queryOf(view, published ?? undefined)}`, { reset: false })
   })
+
+  /** A link’s site URL, resolved, with its reference in the query. */
+  const addressOf = (link: Link) => {
+    const [, query = ''] = siteURL(link).split('?')
+    return `${resolve(link.path.length > 0 ? `${link.path.map(encodeURIComponent).join('/')}/` : '')}${query ? `?${query}` : ''}`
+  }
+
+  // A `web+mimis` handler arrives with its link in `?link=` (R8).
+  $effect(() => {
+    const text = page.url.searchParams.get('link')
+    if(text == null) return
+    const link = parseLink(text)
+    if(!link) {
+      errorMsg = 'That isn’t a Mïmis link.'
+      return
+    }
+    // eslint-disable-next-line svelte/no-navigation-without-resolve
+    goto(addressOf(link), { replaceState: true })
+  })
+
+  // Without a session, the own tree is the welcome view; a published
+  // one stays as it is (US5).
+  let signedInAs: string | null = null
+  $effect(() => {
+    const now = whoAmI
+    if(signedInAs && !now && !published) refreshAll()
+    signedInAs = now
+  })
+
+  /** The signed-in author’s link to `path`, if it’s in what they’ve published (FR-017). */
+  async function linkTo(author: string, path: Array<string>) {
+    try {
+      const { device, published } = await myDevice()
+      if(!published) return null
+      const found = await readPublished({ author, device, path })
+      return 'missing' in found ? null : { author, device, path }
+    } catch {
+      return null
+    }
+  }
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch(err) {
+      errorMsg = (err as Error).message
+    }
+  }
+
+  /** A pasted link goes where it points, rather than being searched for (FR-019). */
+  function search(evt: SubmitEvent) {
+    evt.preventDefault()
+    const link = parseLink(query.trim())
+    if(!link) return
+    query = ''
+    // eslint-disable-next-line svelte/no-navigation-without-resolve
+    goto(addressOf(link))
+  }
 
   // The log renders HTML, & an Update’s fields are whatever its sender
   // wrote.
@@ -131,232 +200,272 @@
   <link rel="icon" href={Eyes}/>
 </svelte:head>
 
-<main>
-  <menu id="actions" class="popover" popover>
-    <ul>
-      <li><button
-        disabled={!whoAmI}
-        commandfor="add-spot"
-        command="show-modal"
-      >
-        Add Directory
-        </button></li>
-      <li><button
-        disabled={!whoAmI}
-        commandfor="add-files"
-        command="show-modal"
-      >
-        Import Files
-      </button></li>
-      <li><button
-        disabled={!whoAmI}
-        commandfor="begin-dir"
-        command="show-modal"
-      >
-        Import Directory
-      </button></li>
-      <li><button
-        disabled={!whoAmI}
-        onclick={copyEditorToken}
-        title="For the editor’s “Mïmis: Set Token” command"
-      >
-        Copy Editor Token
-      </button></li>
-      <li><button
-        disabled={!whoAmI}
-        commandfor="publish"
-        command="show-modal"
-      >
-        Publish…
-      </button></li>
-      {#if whoAmI}
-        {@const moved = (await notices()).length}
-        {#if moved > 0}
-          <li><button onclick={() => showNotices = true}>
-            Moved links ({moved})
+<!--
+  The boundary is the page’s own, not the layout’s: SvelteKit wraps each
+  route in a boundary that renders `+error.svelte`, which would catch a
+  401 before any boundary above it.
+-->
+<SessionBoundary>
+  <main>
+    <menu id="actions" class="popover" popover>
+      <ul>
+        {#if !published}
+          <li><button
+            disabled={!whoAmI}
+            commandfor="add-spot"
+            command="show-modal"
+          >
+            Add Directory
+            </button></li>
+          <li><button
+            disabled={!whoAmI}
+            commandfor="add-files"
+            command="show-modal"
+          >
+            Import Files
+          </button></li>
+          <li><button
+            disabled={!whoAmI}
+            commandfor="begin-dir"
+            command="show-modal"
+          >
+            Import Directory
           </button></li>
         {/if}
-      {/if}
-      <li><button onclick={graphToCSV}>Export to CSV</button></li>
-      <li>
-        <form class="record" onsubmit={record}>
-          <input
-            name="cid"
-            aria-label="Update CID"
-            placeholder="Update CID"
-            required
+        <li><button
+          disabled={!whoAmI}
+          onclick={copyEditorToken}
+          title="For the editor’s “Mïmis: Set Token” command"
+        >
+          Copy Editor Token
+        </button></li>
+        {#if !published}
+          <li><button
+            disabled={!whoAmI}
+            commandfor="publish"
+            command="show-modal"
+          >
+            Publish…
+          </button></li>
+        {/if}
+        {#if whoAmI}
+          {@const mine = await linkTo(whoAmI, path)}
+          <li><button
+            disabled={!mine}
+            onclick={() => mine && copy(formatLink(mine))}
+          >Copy Mïmis Link</button></li>
+          <li><button
+            disabled={!mine}
+            onclick={() => mine && copy(`${location.origin}${siteURL(mine, view)}`)}
+          >Copy Link</button></li>
+          {@const moved = (await notices()).length}
+          {#if moved > 0}
+            <li><button onclick={() => showNotices = true}>
+              Moved links ({moved})
+            </button></li>
+          {/if}
+        {/if}
+        <li><button onclick={graphToCSV}>Export to CSV</button></li>
+        {#if !published}
+          <li>
+            <form class="record" onsubmit={record}>
+              <input
+                name="cid"
+                aria-label="Update CID"
+                placeholder="Update CID"
+                required
+              />
+              <button disabled={!whoAmI}>Record Update</button>
+            </form>
+          </li>
+        {/if}
+        <li class="search">
+          <form onsubmit={search}>
+            <input
+              type="search"
+              bind:value={query}
+              onkeydown={(evt) => {
+                if(evt.key !== 'ArrowDown') return
+                evt.preventDefault()
+                document.querySelector<HTMLAnchorElement>('#search-results a')
+                ?.focus()
+              }}
+            />
+            <button>🔎</button>
+          </form>
+        </li>
+        <li>
+          <form onsubmit={(evt) => { evt.preventDefault() }}>
+            <label>
+              <input type="checkbox" bind:checked={dualPanes}/>
+              Dual Panes
+            </label>
+          </form>
+        </li>
+        <li><a class="button" href={resolve('/graph')}>Force Graph</a></li>
+        <li><button
+          class="menu-open"
+          commandfor="config"
+          command="show-modal"
+        >
+          Settings
+        </button></li>
+        <li>
+          <CSSRange
+            min={0.1} max={2} step={0.1}
+            property="--zoom" label="🔎"
+            bind:value={settings.detailsZoom}
           />
-          <button disabled={!whoAmI}>Record Update</button>
-        </form>
-      </li>
-      <li class="search">
-        <form onsubmit={(evt) => { evt.preventDefault() }}>
+        </li>
+        <li id="bg">
+          <img class="icon" src={Background} alt="background"/>
           <input
-            type="search"
-            bind:value={query}
-            onkeydown={(evt) => {
-              if(evt.key !== 'ArrowDown') return
-              evt.preventDefault()
-              document.querySelector<HTMLAnchorElement>('#search-results a')
-              ?.focus()
+            type="color"
+            oninput={(evt) => {
+              document.documentElement.style.setProperty(
+                '--display-color', (evt.target as HTMLInputElement)?.value
+              )
             }}
           />
-          <button>🔎</button>
-        </form>
-      </li>
-      <li>
-        <form onsubmit={(evt) => { evt.preventDefault() }}>
-          <label>
-            <input type="checkbox" bind:checked={dualPanes}/>
-            Dual Panes
-          </label>
-        </form>
-      </li>
-      <li><a class="button" href={resolve('/graph')}>Force Graph</a></li>
-      <li><button
-        class="menu-open"
-        commandfor="config"
-        command="show-modal"
-      >
-        Settings
-      </button></li>
-      <li>
-        <CSSRange
-          min={0.1} max={2} step={0.1}
-          property="--zoom" label="🔎"
-          bind:value={settings.detailsZoom}
-        />
-      </li>
-      <li id="bg">
-        <img class="icon" src={Background} alt="background"/>
-        <input
-          type="color"
-          oninput={(evt) => {
-            document.documentElement.style.setProperty(
-              '--display-color', (evt.target as HTMLInputElement)?.value
-            )
-          }}
-        />
-      </li>
-      <li><SIWE bind:me={whoAmI}/></li>
-    </ul>
-  </menu>
-  <nav id="locations" class="popover" popover>
-    <ul id="system">
-      <li><a href={resolve('')}>Root</a></li>
-      <li>Recent</li>
-      <li>Categories</li>
-      <li>Volumes</li>
-    </ul>
-    <ul id="user">
-      <li><a href={resolve('media/book/by/')}>Books</a></li>
-      <li><a href={resolve('media/movies/entitled/')}>
-        Movies
-      </a></li>
-      <!--
-      <li><a
-        href={resolve('television/episodes/ordered/by/internet release/')}
-      >
-        Latest TV
-      </a></li>
-      -->
-      <li><a href={
-        resolve('science/biology/papers/ordered/by/publication date/')
-      }>
-        Biology Papers
-      </a></li>
-      <li><button type="button">➕</button></li>
-    </ul>
-  </nav>
-  <FileView
-    bind:path
-    bind:query
-    bind:view
-    me={whoAmI}
-    onerror={(msg: string) => (errorMsg = msg)}
-    {log}
-  />
-  {#if dualPanes}
-    <FileView
-      path={untrack(() => [...path])}
-      me={whoAmI}
-      hidden={partsOf(query).length > 0}
-      onerror={(msg: string) => (errorMsg = msg)}
-      {log}
-    />
-  {/if}
-  <nav>
-    <menu id="tools">
-      <button
-        id="hamburger"
-        class="tool"
-        popovertarget="actions"
-        title="Actions"
-      >
-        <span>🢗</span><span>
-          {#if !whoAmI}
-            🔒
-          {:else}
-            ☰
-          {/if}
-        </span><span>🢗</span>
-      </button>
-      <button
-        id="flag"
-        class="tool"
-        popovertarget="locations"
-        title="Locations"
-      >
-        <span>🢗</span><span></span><span>🢗</span>
-      </button>
+        </li>
+        {#if !banner}
+          <li><SIWE bind:me={whoAmI}/></li>
+        {/if}
+      </ul>
     </menu>
-  </nav>
-
-  <NewSpot
-    bind:self={addSpotDialog}
-    {path}
-    onerror={(msg: string) => (errorMsg = msg)}
-  />
-  <NewFiles
-    bind:self={addFilesDialog}
-    {path}
-    onerror={(msg: string) => (errorMsg = msg)}
-  />
-
-  <dialog id="logs" bind:this={logDialog}>
-    <form>
-      <ol reversed>
-        {#each logs as log, idx (logs.length - idx)}
-          <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-          <li>{@html log}</li>
-        {/each}
-      </ol>
-      <menu>
+    <nav id="locations" class="popover" popover>
+      <ul id="system">
+        <li><a href={resolve('')}>Root</a></li>
+        <li>Recent</li>
+        <li>Categories</li>
+        <li>Volumes</li>
+      </ul>
+      <ul id="user">
+        <li><a href={resolve('media/book/by/')}>Books</a></li>
+        <li><a href={resolve('media/movies/entitled/')}>
+          Movies
+        </a></li>
+        <!--
+        <li><a
+          href={resolve('television/episodes/ordered/by/internet release/')}
+        >
+          Latest TV
+        </a></li>
+        -->
+        <li><a href={
+          resolve('science/biology/papers/ordered/by/publication date/')
+        }>
+          Biology Papers
+        </a></li>
+        <li><button type="button">➕</button></li>
+      </ul>
+    </nav>
+    {#if reference === 'malformed'}
+      <p class="malformed" role="status">This link is incomplete or malformed.</p>
+    {:else}
+      <div class="panes">
+        {#if banner}
+          <Welcome compact bind:me={whoAmI}/>
+        {/if}
+        <!-- Remade for another tree, since a published one takes no drops. -->
+        {#key JSON.stringify(published)}
+          <div class="views">
+            <FileView
+              bind:path
+              bind:query
+              bind:view
+              me={whoAmI}
+              {published}
+              onerror={(msg: string) => (errorMsg = msg)}
+              {log}
+            />
+            {#if dualPanes}
+              <FileView
+                path={untrack(() => [...path])}
+                me={whoAmI}
+                {published}
+                hidden={partsOf(query).length > 0}
+                onerror={(msg: string) => (errorMsg = msg)}
+                {log}
+              />
+            {/if}
+          </div>
+        {/key}
+      </div>
+    {/if}
+    <nav>
+      <menu id="tools">
         <button
-          type="button"
-          command="close"
-          commandfor="logs"
-          class="cancel"
-        >Close</button>
-        <span class="spacer"></span>
+          id="hamburger"
+          class="tool"
+          popovertarget="actions"
+          title="Actions"
+        >
+          <span>🢗</span><span>
+            {#if !whoAmI}
+              🔒
+            {:else}
+              ☰
+            {/if}
+          </span><span>🢗</span>
+        </button>
+        <button
+          id="flag"
+          class="tool"
+          popovertarget="locations"
+          title="Locations"
+        >
+          <span>🢗</span><span></span><span>🢗</span>
+        </button>
       </menu>
-    </form>
-  </dialog>
+    </nav>
 
-  <ImportDirectoryDialog
-    bind:self={importDirectoryDialog}
-    {path}
-  />
-  <PublishDialog me={whoAmI}/>
-  {#if showNotices}
-    <NoticesDialog
+    <NewSpot
+      bind:self={addSpotDialog}
+      {path}
       onerror={(msg: string) => (errorMsg = msg)}
-      onclose={() => showNotices = false}
     />
-  {/if}
-  <ConfigDialog bind:self={configDialog}/>
-  <ErrorDialog bind:error={errorMsg}/>
-</main>
+    <NewFiles
+      bind:self={addFilesDialog}
+      {path}
+      onerror={(msg: string) => (errorMsg = msg)}
+    />
+
+    <dialog id="logs" bind:this={logDialog}>
+      <form>
+        <ol reversed>
+          {#each logs as log, idx (logs.length - idx)}
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+            <li>{@html log}</li>
+          {/each}
+        </ol>
+        <menu>
+          <button
+            type="button"
+            command="close"
+            commandfor="logs"
+            class="cancel"
+          >Close</button>
+          <span class="spacer"></span>
+        </menu>
+      </form>
+    </dialog>
+
+    <ImportDirectoryDialog
+      bind:self={importDirectoryDialog}
+      {path}
+    />
+    <PublishDialog me={whoAmI}/>
+    {#if showNotices}
+      <NoticesDialog
+        onerror={(msg: string) => (errorMsg = msg)}
+        onclose={() => showNotices = false}
+      />
+    {/if}
+    <ConfigDialog bind:self={configDialog}/>
+    <ErrorDialog bind:error={errorMsg}/>
+  </main>
+</SessionBoundary>
 
 <style>
   :root {
@@ -416,6 +525,23 @@
   main {
     display: flex;
     min-height: 100dvh;
+  }
+
+  .panes {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+  }
+
+  .views {
+    display: flex;
+    flex-grow: 1;
+  }
+
+  .malformed {
+    flex-grow: 1;
+    margin: 10vh auto;
+    text-align: center;
   }
 
   #hamburger {
