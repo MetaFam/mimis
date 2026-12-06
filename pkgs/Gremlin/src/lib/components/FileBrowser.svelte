@@ -22,6 +22,7 @@
   import { sizeOf } from '#lib/size.js'
   import { partsOf } from '#lib/search.js'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
+  import { shortened } from '#lib/names.js'
   import {
     BEST, CONTENTS, SPOTS, queryOf, screenOf, type View,
   } from '#lib/views.js'
@@ -547,7 +548,10 @@
   {#snippet entries({ entries }: Entries)}
     <ul class="folders" data-screen="A">
       {#each entries as { name } (name)}
-        <li><a href={addressOf(SPOTS, [...path, name])}>{name}/</a></li>
+        {@const short = shortened(name)}
+        <li>
+          <a href={addressOf(SPOTS, [...path, name])} title={short === name ? undefined : name}>{short}/</a>
+        </li>
       {/each}
     </ul>
   {/snippet}

@@ -6,6 +6,7 @@
   import type { Reference } from '#lib/links.js'
   import { dropGenerator, navigateOnClick, toHTTP } from '#lib'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
+  import { shortened } from '#lib/names.js'
   import {
     CONTENTS, SPOTS, queryOf, screenOf, type View,
   } from '#lib/views.js'
@@ -90,7 +91,7 @@
           <span
             draggable={published ? undefined : 'true'}
             use:source
-          >{decoded}{inContents ? '' : '/'}</span>
+          >{shortened(decoded)}{inContents ? '' : '/'}</span>
         {/if}
       </a>
       {#if here && here.contents.length > 0}

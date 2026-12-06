@@ -1673,13 +1673,23 @@ describe('the system’s folder (017 US1)', () => {
     expect(published).toHaveBeenCalledWith({ path: ['Mïmis', 'users'] })
     expect(listing).not.toHaveBeenCalled()
     const links = [...document.querySelectorAll<HTMLAnchorElement>('nav.details a')]
-    expect(links.map(({ textContent }) => textContent)).toEqual([`${ADDRESS}/`])
+    expect(links.map(({ textContent }) => textContent)).toEqual(['0xAbC1…1111/'])
+    expect(links[0].title).toBe(ADDRESS)
     expect(pathOf(links[0])).toBe(`/Mïmis/users/${ADDRESS}/`)
     expect(document.querySelectorAll('[draggable="true"]')).toHaveLength(0)
     const opened = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
     links[0].dispatchEvent(opened)
     expect(opened.defaultPrevented).toBe(false)
     expect(document.querySelector('menu.context')).toBeNull()
+  })
+
+  it('shows an entry that isn’t an address whole, with no title', async () => {
+    published.mockResolvedValue({ entries: [{ name: 'users' }] })
+    await render(FileBrowser, { props: { path: ['Mïmis'], published: {} } })
+    await vi.waitFor(() => expect(document.querySelector('.folders a')).not.toBeNull())
+    const link = document.querySelector<HTMLAnchorElement>('.folders a')!
+    expect(link.textContent).toBe('users/')
+    expect(link.hasAttribute('title')).toBe(false)
   })
 
   it.each(['icons', 'table'])('shows the root’s `Mïmis` last & inert, in the %s layout', async (layout) => {

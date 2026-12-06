@@ -718,6 +718,9 @@ describe('a walk into a user’s tree (017 US2)', () => {
     expect(published.mock.calls.filter(([{ author }]) => author != null && author !== '0xabc')).toEqual([])
     expect(listing).not.toHaveBeenCalled()
     expect(hrefs()).toEqual(['/', '/Mïmis/', '/Mïmis/users/', `/Mïmis/users/${B}/`, `/Mïmis/users/${B}/docs/`])
+    const user = document.querySelectorAll<HTMLAnchorElement>('#crumbs ol > li > a')[3]
+    expect(user.textContent!.trim()).toBe('0xb2b2…b2b2/')
+    expect(user.title).toBe(B)
     expect(document.querySelector('#crumbs button.rename')).toBeNull()
     for(const name of TREE_CHANGING) expect(action(name)).toBeUndefined()
   })

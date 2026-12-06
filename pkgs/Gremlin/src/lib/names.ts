@@ -31,3 +31,8 @@ export function reservedAt(parent: Array<string>, name: string) {
     error(409, `“${SYSTEM}” at the root is the system’s folder.`)
   }
 }
+
+/** An address as wallets show it, `0x1234…abcd`; any other name as it is. */
+export const shortened = (name: string) => (
+  /^0x[0-9a-f]{40}$/i.test(name) ? `${name.slice(0, 6)}…${name.slice(-4)}` : name
+)
