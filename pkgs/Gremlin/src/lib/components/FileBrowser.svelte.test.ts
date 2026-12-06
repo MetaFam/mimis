@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from 'vitest-browser-svelte'
+import { page } from 'vitest/browser'
 import FileBrowser from './FileBrowser.svelte'
 import type { Listing } from '#lib/remotes/listing.remote.js'
 import settings from '#lib/settings.svelte.js'
@@ -323,6 +324,203 @@ describe('the context menu', () => {
     button('Delete').click()
     await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith('Nope.'))
     expect(refresh).not.toHaveBeenCalled()
+  })
+})
+
+describe('where the menu opens (013)', () => {
+  let original: [number, number] | null = null
+  const sized = async (width: number, height: number) => {
+    original ??= [window.innerWidth, window.innerHeight]
+    await page.viewport(width, height)
+  }
+  afterEach(async () => {
+    if(original) await page.viewport(...original)
+    original = null
+  })
+
+  const shown = async (selector: string) => vi.waitFor(() => {
+    const found = document.querySelector(selector)
+    expect(found).not.toBeNull()
+    return found!
+  })
+  /** Opens the menu at the point, measuring it in the same task (SC-003). */
+  const openAt = async (x: number, y: number, selector = 'nav.details li') => {
+    const target = await shown(selector)
+    target.dispatchEvent(new MouseEvent('contextmenu', {
+      ctrlKey: true, bubbles: true, cancelable: true, clientX: x, clientY: y,
+    }))
+    const menu = document.querySelector<HTMLElement>('menu.context')!
+    expect(menu.matches(':popover-open')).toBe(true)
+    return menu.getBoundingClientRect()
+  }
+  const near = (actual: number, expected: number) => (
+    expect(Math.abs(actual - expected)).toBeLessThanOrEqual(2)
+  )
+  const showing = () => render(FileBrowser, { props: { path: ['a'], me: '0xme' } })
+
+  describe('as before, with room (FR-001, SC-004)', () => {
+    it('opens below & to the right of the point, already in place', async () => {
+      await sized(1200, 800)
+      await showing()
+      const { left, top } = await openAt(100, 100)
+      near(left, 100)
+      near(top, 100)
+    })
+
+    it('anchors each file browser’s menu to its own point (R4)', async () => {
+      await showing()
+      await showing()
+      await vi.waitFor(() => expect(document.querySelectorAll('menu.context')).toHaveLength(2))
+      const names = [...document.querySelectorAll<HTMLElement>('menu.context')].map((menu) => {
+        const anchor = menu.parentElement!.querySelector<HTMLElement>('.menu-at')!
+        const name = anchor.style.getPropertyValue('anchor-name')
+        expect(name).toMatch(/^--menu-at-/)
+        expect(menu.style.getPropertyValue('position-anchor')).toBe(name)
+        return name
+      })
+      expect(new Set(names).size).toBe(2)
+    })
+
+    it('places the menu itself where anchors aren’t supported (FR-008)', async () => {
+      vi.spyOn(CSS, 'supports').mockReturnValue(false)
+      await showing()
+      await openAt(100, 120)
+      const menu = document.querySelector<HTMLElement>('menu.context')!
+      expect([menu.style.left, menu.style.top]).toEqual(['100px', '120px'])
+      expect(document.querySelector<HTMLElement>('.menu-at')!.style.left).toBe('')
+    })
+  })
+
+  const inside = ({ left, top, right, bottom }: DOMRect) => {
+    expect(left).toBeGreaterThanOrEqual(0)
+    expect(top).toBeGreaterThanOrEqual(0)
+    expect(right).toBeLessThanOrEqual(window.innerWidth)
+    expect(bottom).toBeLessThanOrEqual(window.innerHeight)
+  }
+
+  describe('near the bottom edge (US2, FR-003, FR-004)', () => {
+    it('opens above the point', async () => {
+      await sized(1200, 800)
+      await showing()
+      const box = await openAt(100, 790)
+      near(box.bottom, 790)
+      near(box.left, 100)
+      inside(box)
+    })
+
+    it('opens above & to the left near the bottom-right corner', async () => {
+      await sized(1200, 800)
+      await showing()
+      const box = await openAt(1190, 790)
+      near(box.bottom, 790)
+      near(box.right, 1190)
+      inside(box)
+    })
+  })
+
+  describe('with room on neither side (FR-005)', () => {
+    /** The menu’s size where it has all the room it wants. */
+    const natural = async () => {
+      await sized(1200, 800)
+      await showing()
+      const { width, height } = await openAt(100, 100)
+      cleanup()
+      return { width, height }
+    }
+
+    it('keeps it inside a window too narrow for either side', async () => {
+      const { width } = await natural()
+      await sized(Math.ceil(width) + 40, 800)
+      await showing()
+      const box = await openAt(Math.round((width + 40) / 2), 100)
+      inside(box)
+      near(box.top, 100)
+    })
+
+    it('keeps it inside a window too short for either side', async () => {
+      const { height } = await natural()
+      await sized(1200, Math.ceil(height) + 20)
+      await showing()
+      const box = await openAt(100, Math.round((height + 20) / 2))
+      inside(box)
+      near(box.top, 0)
+      near(box.left, 100)
+    })
+  })
+
+  describe('from every opener (FR-007)', () => {
+    afterEach(() => {
+      vi.mocked(ranking).mockImplementation((() => (
+        Object.assign(Promise.resolve([]), { refresh: vi.fn() })
+      )) as never)
+      listing.mockReset()
+      listing.mockImplementation(() => Object.assign(
+        Promise.resolve<Listing>({
+          layers: [1],
+          own: 1,
+          contents: [],
+          children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true, childCount: 1 }],
+        }),
+        { refresh },
+      ))
+    })
+
+    it('opens the listing’s own menu to the left near the right edge', async () => {
+      await sized(1200, 800)
+      await showing()
+      await shown('nav.details li')
+      near((await openAt(1190, 100, 'nav.details')).right, 1190)
+    })
+
+    it('opens a Content’s menu in the Contents table to the left near the right edge', async () => {
+      await sized(1200, 800)
+      const hat = { id: 'c1', uuid: 'c1', cid: 'bafyHat', type: 'image/png', size: 1, spot: 1, versions: 1 }
+      listing.mockImplementation(() => Object.assign(
+        Promise.resolve<Listing>({ layers: [1], own: 1, contents: [hat], children: [] }),
+        { refresh },
+      ))
+      vi.mocked(ranking).mockImplementation((() => Object.assign(
+        Promise.resolve([{ ...hat, own: true }]),
+        { refresh: vi.fn() },
+      )) as never)
+      await render(FileBrowser, { props: { path: ['a', 'hat'], me: '0xme', view: { screen: 'contents' } } })
+      near((await openAt(1190, 100, '[data-screen="C"] table.choices tbody tr')).right, 1190)
+    })
+  })
+
+  describe('near the right edge (US1, FR-002)', () => {
+    it('opens to the left of the point', async () => {
+      await sized(1200, 800)
+      await showing()
+      const { left, right, top } = await openAt(1190, 100)
+      near(right, 1190)
+      near(top, 100)
+      expect(left).toBeGreaterThanOrEqual(0)
+    })
+
+    it('opens to the left on a long press too (FR-007)', async () => {
+      await sized(1200, 800)
+      await showing()
+      const tile = await shown('nav.details li')
+      tile.dispatchEvent(new PointerEvent('pointerdown', {
+        pointerType: 'touch', bubbles: true, clientX: 1190, clientY: 100,
+      }))
+      const menu = document.querySelector<HTMLElement>('menu.context')!
+      await vi.waitFor(() => expect(menu.matches(':popover-open')).toBe(true), { timeout: 2000 })
+      const { right, top } = menu.getBoundingClientRect()
+      near(right, 1190)
+      near(top, 100)
+    })
+
+    it('chooses afresh each time it opens', async () => {
+      await sized(1200, 800)
+      await showing()
+      near((await openAt(1190, 100)).right, 1190)
+      document.querySelector<HTMLElement>('menu.context')!.hidePopover()
+      const { left, top } = await openAt(100, 100)
+      near(left, 100)
+      near(top, 100)
+    })
   })
 })
 

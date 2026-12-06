@@ -128,6 +128,9 @@
   }
 
   let contextMenu = $state<HTMLElement>()
+  /** Where the menu was asked for, which it’s anchored to. */
+  let menuAt = $state<HTMLElement>()
+  const uid = $props.id()
   let context = $state<MenuTarget>({ target: [] })
   const contextPath = $derived(context.target)
   const contextTile = $derived(context.tile ?? null)
@@ -138,9 +141,11 @@
     evt.preventDefault()
     evt.stopPropagation()
     context = entry
-    if(!contextMenu) return
-    contextMenu.style.left = `${evt.clientX}px`
-    contextMenu.style.top = `${evt.clientY}px`
+    if(!contextMenu || !menuAt) return
+    // The menu flips to fit around an anchor, so the point becomes one.
+    const placed = CSS.supports('position-anchor', '--a') ? menuAt : contextMenu
+    placed.style.left = `${evt.clientX}px`
+    placed.style.top = `${evt.clientY}px`
     contextMenu.showPopover()
   }
 
@@ -597,7 +602,8 @@
     </div>
   {/snippet}
   {#if !published}
-    <menu class="context" popover bind:this={contextMenu}>
+    <span class="menu-at" aria-hidden="true" bind:this={menuAt} style:anchor-name="--menu-at-{uid}"></span>
+    <menu class="context" popover bind:this={contextMenu} style:position-anchor="--menu-at-{uid}">
       <li><button onclick={editInVSCode}>
         Edit /{contextPath.join('/')} in VS Code
       </button></li>
@@ -640,6 +646,12 @@
 </nav>
 
 <style>
+  /* Too short a window for either side: pinned to its top. */
+  @position-try --pinned-block {
+    top: 0;
+    bottom: auto;
+  }
+
   .missing, .conglomeration, .elsewhere {
     padding: 0.5em 1em;
   }
@@ -855,9 +867,19 @@
       clip-path: inset(50%);
     }
 
+    & .menu-at {
+      position: fixed;
+      width: 0;
+      height: 0;
+      pointer-events: none;
+    }
+
     & menu.context {
       position: fixed;
       inset: auto;
+      top: anchor(top);
+      left: anchor(left);
+      position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline, --pinned-block;
       margin: 0;
       padding: 0.25rem;
       list-style: none;
