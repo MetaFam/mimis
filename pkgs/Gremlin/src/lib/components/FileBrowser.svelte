@@ -14,9 +14,9 @@
   import { versions } from '#lib/remotes/versions.remote.js'
   import {
     published as readPublished, publishedVersions,
-    type Conglomeration, type Missing, type PublishedListing,
+    type Conglomeration, type Entries, type Missing, type PublishedListing, type Refused,
   } from '#lib/remotes/published.remote.js'
-  import type { Published } from '#lib/links.js'
+  import type { Reference } from '#lib/links.js'
   import { dropGenerator, menuOn, navigateOnClick, toHTTP } from '#lib'
   import settings, { type DetailsView } from '#lib/settings.svelte.js'
   import { sizeOf } from '#lib/size.js'
@@ -40,7 +40,7 @@
     /** The signed-in user’s address. */
     me?: string | null
     /** What’s shown is this author’s published tree, read-only. */
-    published?: Published | null
+    published?: Reference | null
     onerror?: (msg: string) => void
   } = $props()
 
@@ -63,7 +63,7 @@
   const reference = () => published ?? undefined
 
   /** The listing at this path, or what’s published there. */
-  const listed = (): Promise<Listing | PublishedListing | Missing | Conglomeration> => (
+  const listed = (): Promise<Listing | PublishedListing | Missing | Refused | Conglomeration | Entries> => (
     published ? readPublished({ ...published, path }) : listing({ path })
   )
 
@@ -243,9 +243,11 @@
   const OWN = 'Its own Contents'
 
   function tileFor(
-    { name, ids: [id], parents: [from], contents, moved, childCount }: Child
+    { name, ids: [id], parents: [from], contents, moved, childCount, system }: Child
   ) {
     const { best, ...face } = faceOf(contents, name)
+    /** Neither moved, changed nor added to. */
+    const fixed = published != null || system === true
     const editable = {
       target: [...path, name],
       tile: { name, id, from, ...(moved ? { moved } : {}) },
@@ -261,12 +263,13 @@
       at: [...path, name],
       href: `${resolve([...path, name].join('/'))}${queryOf(SPOTS, reference())}`,
       go: enter,
-      menu: (published ? undefined : menuFor(editable)) as ((evt: MouseEvent) => void) | undefined,
-      drag: (published ? null : { kind: 'spot', id, from }) as Drag | null,
+      menu: (fixed ? undefined : menuFor(editable)) as ((evt: MouseEvent) => void) | undefined,
+      drag: (fixed ? null : { kind: 'spot', id, from }) as Drag | null,
       childCount: childCount as number | null,
       moved,
       named: name as string | null,
       moves: true,
+      fixed,
     }
   }
 
@@ -292,6 +295,7 @@
       moved: undefined,
       named: path.at(-1) ?? null,
       moves: false,
+      fixed: published != null,
     }
   }
 
@@ -317,8 +321,10 @@
     <SearchResults bind:path={() => path, enter} bind:query/>
   {:else}
     {@const result = await listed()}
-    {#if 'missing' in result}
+    {#if 'missing' in result || 'refused' in result}
       {@render missing(result)}
+    {:else if 'entries' in result}
+      {@render entries(result)}
     {:else if 'conglomeration' in result}
       {@render conglomeration(result)}
     {:else}
@@ -392,9 +398,9 @@
               <tbody>
                 {#each tiles as {
                   key, own, name, label, at, href, go, menu, drag, choices, childCount, size,
-                  src, alt, type, moved, named, moves,
+                  src, alt, type, moved, named, moves, fixed,
                 } (key)}
-                  {@const { target } = published ? { target: inert } : dropGenerator({
+                  {@const { target } = fixed ? { target: inert } : dropGenerator({
                     path: () => at,
                     onerror,
                     placement: () => 'entry',
@@ -442,9 +448,9 @@
       {:else}
         <ul data-screen="A">
           {#each tiles as {
-            key, own, name, label, at, href, go, menu, drag, choices, src, alt, moved, named, moves,
+            key, own, name, label, at, href, go, menu, drag, choices, src, alt, moved, named, moves, fixed,
           } (key)}
-            {@const { target } = published ? { target: inert } : dropGenerator({
+            {@const { target } = fixed ? { target: inert } : dropGenerator({
               path: () => at,
               onerror,
               placement: () => 'entry',
@@ -522,21 +528,32 @@
       </section>
     {/if}
   {/snippet}
-  {#snippet missing(result: Missing)}
+  {#snippet missing(result: Missing | Refused)}
     <p role="status" class="missing">
-      {#if result.missing === 'author'}
+      {#if 'refused' in result}
+        {result.refused}
+      {:else if result.missing === 'author'}
         Nothing has been published by this address.
       {:else if result.missing === 'updates'}
         Nothing has been published from this device.
       {:else if result.missing === 'path'}
         “{path.join('/')}” isn’t in this author’s published files.
         <a href={addressOf(SPOTS, result.nearest)}>Go to “/{result.nearest.join('/')}”.</a>
+      {:else if result.missing === 'spot'}
+        That place isn’t in this author’s published files.
       {/if}
     </p>
   {/snippet}
+  {#snippet entries({ entries }: Entries)}
+    <ul class="folders" data-screen="A">
+      {#each entries as { name } (name)}
+        <li><a href={addressOf(SPOTS, [...path, name])}>{name}/</a></li>
+      {/each}
+    </ul>
+  {/snippet}
   {#snippet conglomeration(result: Conglomeration)}
     {@const { folders, files } = partsOfConglomeration(result)}
-    {@const author = { author: published!.author }}
+    {@const author = { ...published, device: undefined }}
     <div class="conglomeration" data-screen="A">
       {#if result.unknown}
         <p role="status" class="note">

@@ -4,6 +4,7 @@ import { error, isHttpError } from '@sveltejs/kit'
 import settings from '#lib/settings.svelte.js'
 import { g, writeLayer } from '#lib/server/janusgraph.js'
 import { listingAt, type Listed, type Listing as Of } from '#lib/server/listing.js'
+import { systemChild } from '#lib/server/programs.js'
 
 export type { Content } from '#lib/server/listing.js'
 export type Child = Listed
@@ -35,7 +36,8 @@ export const listing = query(
       if(settings.debugging) {
         console.debug({ Listing: { result, path } })
       }
-      return result
+      if(path.length > 0) return result
+      return { ...result, children: [...result.children, await systemChild(g())] }
     } catch(err) {
       if(isHttpError(err)) {
         throw err

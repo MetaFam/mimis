@@ -1,4 +1,5 @@
 import gremlin from 'gremlin'
+import { reservedAt } from '#lib/names.js'
 import { hold, release, retire } from '#lib/server/edits.js'
 import {
   edgeId, type GraphTraversal, type GraphTraversalSource, type Id,
@@ -39,10 +40,16 @@ export async function relinkContent({ source, what, from, to, now }: Move) {
  * `path` & `uuid`. The new edge’s id, or `null` if `from` doesn’t
  * contain `what`.
  */
-export const relinkSpot = (
-  { source, what, from, to, now, uuid }: Move & { uuid: string }
-) => (
-  relink({
+export async function relinkSpot(
+  { source, what, from, to, now, uuid }: Move & { uuid: string },
+) {
+  const { value: atRoot = null } = await (
+    source.V(to).in_('WRITES').limit(1)
+    .V(from).outE('CONTAINS').where(__.inV().hasId(what)).values('path')
+    .next()
+  )
+  if(atRoot != null) reservedAt([], atRoot as string)
+  return relink({
     source,
     now,
     added: (
@@ -62,7 +69,7 @@ export const relinkSpot = (
       .property('createdAt', now)
     ),
   })
-)
+}
 
 /** Adds the new edge, then retires the old one it was copied from. */
 async function relink(

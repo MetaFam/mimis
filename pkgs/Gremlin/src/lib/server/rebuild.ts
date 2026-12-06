@@ -231,11 +231,31 @@ export function publishedReader(
   )
 
   /**
-   * The Spots from the root down `path`, or the segment at which the
-   * path leaves the tree.
+   * Spot `uuid` at its latest version. The index has only Spots
+   * published more than once, so others are searched for, breadth
+   * first.
    */
-  const at = async (path: Array<string>): Promise<{ spots: Array<Folded> } | { missing: number }> => {
-    const spots = [await root()]
+  const spotOf = async (uuid: string) => {
+    const version = (await latest()).get(uuid)
+    if(version) return spotAt(uuid, version)
+    for(let level = [await root()]; level.length > 0;) {
+      const found = level.find((spot) => spot.uuid === uuid)
+      if(found) return found
+      level = await Promise.all(level.flatMap(({ contains }) => contains.map(childOf)))
+    }
+    return undefined
+  }
+
+  /**
+   * The Spots from the root, or from Spot `from`, down `path`, or the
+   * segment at which the path leaves the tree.
+   */
+  const at = async (
+    path: Array<string>, from?: string,
+  ): Promise<{ spots: Array<Folded> } | { missing: number } | { missing: 'spot' }> => {
+    const start = from == null ? await root() : await spotOf(from)
+    if(!start) return { missing: 'spot' }
+    const spots = [start]
     for(const [n, name] of path.entries()) {
       const entry = spots.at(-1)!.contains.find(({ path }) => path === name)
       if(!entry) return { missing: n }

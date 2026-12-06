@@ -686,3 +686,57 @@ describe('a session that ends (US5)', () => {
     }
   })
 })
+
+describe('a walk into a user’s tree (017 US2)', () => {
+  const B = `0x${'b2'.repeat(20)}`
+  const walked = ['Mïmis', 'users', B, 'docs']
+  const hrefs = () => [...document.querySelectorAll<HTMLAnchorElement>('#crumbs ol > li > a')].map((anchor) => {
+    const url = new URL(anchor.href)
+    return decodeURI(url.pathname) + url.search
+  })
+
+  afterEach(() => {
+    state.page.url = new URL('http://localhost/a/')
+    state.page.params.path = 'a'
+    published.mockReset()
+    published.mockImplementation(() => Promise.resolve({
+      head: 'bafyHead',
+      layers: ['s1'],
+      own: null,
+      contents: [],
+      children: [{ name: 'readme', ids: ['s2'], parents: ['s1'], contents: [], container: false, childCount: 0 }],
+      mounts: [],
+      unresolved: [],
+    }))
+  })
+
+  it('reads the walk, with crumbs along it & nothing to change it', async () => {
+    await at(`/${walked.join('/')}/`)
+    await vi.waitFor(() => expect(published).toHaveBeenCalledWith({ path: walked }))
+    await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
+    // Only the menu’s check of whether the signed-in user’s own path is published.
+    expect(published.mock.calls.filter(([{ author }]) => author != null && author !== '0xabc')).toEqual([])
+    expect(listing).not.toHaveBeenCalled()
+    expect(hrefs()).toEqual(['/', '/Mïmis/', '/Mïmis/users/', `/Mïmis/users/${B}/`, `/Mïmis/users/${B}/docs/`])
+    expect(document.querySelector('#crumbs button.rename')).toBeNull()
+    for(const name of TREE_CHANGING) expect(action(name)).toBeUndefined()
+  })
+
+  it('offers a visitor the compact sign-in above it', async () => {
+    session.me = null
+    await at(`/${walked.join('/')}/`)
+    await vi.waitFor(() => expect(document.querySelector('.welcome.compact')).not.toBeNull())
+    await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
+  })
+
+  it('shows a program’s failure as text, & the own tree after it', async () => {
+    const message = 'Published: "The program at /Mïmis/users/ failed: boom"'
+    published.mockImplementation(() => Promise.reject(error(500, message)))
+    await at(`/${walked.join('/')}/`)
+    await vi.waitFor(() => expect(document.querySelector('h1')?.textContent).toBe(message))
+    await at('/')
+    await vi.waitFor(() => expect(field()).not.toBeNull())
+    expect(listing).toHaveBeenCalledWith({ path: [] })
+    expect(document.body.textContent).not.toContain(message)
+  })
+})

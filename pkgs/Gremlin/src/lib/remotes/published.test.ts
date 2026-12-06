@@ -2,8 +2,9 @@
 // file for a module of remote functions.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as v from 'valibot'
+import gremlin from 'gremlin'
 import { v7 as uuidV7 } from 'uuid'
-import { hexToBytes } from 'viem'
+import { getAddress, hexToBytes } from 'viem'
 import * as dagCBOR from '@ipld/dag-cbor'
 import { build } from '#lib/mst.js'
 import { cidFor, encodeUpdate, typedDataFor, type Signed } from '#lib/updates.js'
@@ -11,10 +12,13 @@ import { myDevice } from '#lib/remotes/myDevice.remote.js'
 import { published, publishedVersions } from '#lib/remotes/published.remote.js'
 import { createSessionToken } from '#lib/server/auth.js'
 import {
-  memoryBlocks, seedUser, testAccount, transaction, type Id,
+  addSpot, memoryBlocks, publishTree, seedTree, seedUser, testAccount, transaction,
+  type Id, type PublishedTree,
 } from '#lib/server/testing.js'
 
 type Source = ReturnType<typeof transaction>['source']
+
+const { statics: __ } = gremlin.process
 
 const { current, g } = vi.hoisted(() => {
   const current = {
@@ -158,6 +162,33 @@ describe('published reads without a session', () => {
   })
 })
 
+describe('published without an author (017)', () => {
+  it('refuses a path outside the system’s folder', async () => {
+    await expect(published({ path: ['docs'] })).rejects.toMatchObject({ status: 400 })
+    await expect(published({ path: [] })).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('lists the system’s folder', async () => {
+    expect(await published({ path: ['Mïmis'] })).toEqual({ entries: [{ name: 'users' }] })
+  })
+
+  it('lists known users, checksummed', async () => {
+    const other = testAccount().address.toLowerCase()
+    await seedUser(current.source, { address: other })
+    const { entries } = await published({ path: ['Mïmis', 'users'] }) as { entries: Array<{ name: string }> }
+    expect(entries.map(({ name }) => name)).toEqual(expect.arrayContaining([address, other].map((each) => getAddress(each))))
+  })
+
+  it('reports a name the system’s folder hasn’t got', async () => {
+    expect(await published({ path: ['Mïmis', 'nope'] })).toEqual({ missing: 'path', nearest: ['Mïmis'] })
+  })
+
+  it('has no versions for a listing', async () => {
+    await expect(publishedVersions({ path: ['Mïmis'], device: uuidV7(), content: 'x' }))
+    .rejects.toMatchObject({ status: 404 })
+  })
+})
+
 describe('myDevice (R9)', () => {
   it('rejects with a 401 without a session', async () => {
     await signIn(null)
@@ -167,5 +198,82 @@ describe('myDevice (R9)', () => {
   it('gives the signed-in user’s Device, unpublished', async () => {
     await signIn(address)
     expect(await myDevice()).toEqual({ device: await deviceUuid(), published: false })
+  })
+})
+
+describe('walking through `/Mïmis/users/` (017 US2)', () => {
+  const file = async (n: string) => (await cidFor(dagCBOR.encode({ file: n }))).toString()
+  const publish = (account: ReturnType<typeof testAccount>, tree: PublishedTree) => (
+    publishTree({ source: current.source, blocks: current.blocks, account, tree })
+  )
+
+  const B = testAccount()
+  const b = B.address.toLowerCase()
+  let bDevice: string
+  const users = (...rest: Array<string>) => ['Mïmis', 'users', ...rest]
+
+  beforeEach(async () => {
+    bDevice = await publish(B, { docs: { guide: { intro: await file('intro') } } })
+  })
+
+  it.each([
+    ['lowercase', b],
+    ['checksummed', getAddress(b)],
+  ])('shows what a %s address published, as its own link does', async (_, segment) => {
+    expect(await published({ path: users(segment, 'docs') }))
+    .toEqual(await published({ author: b, path: ['docs'] }))
+    expect(await published({ path: users(segment, 'docs', 'guide'), device: bDevice }))
+    .toEqual(await published({ author: b, device: bDevice, path: ['docs', 'guide'] }))
+  })
+
+  it('reports a missing path with its nearest folder, prefix & all', async () => {
+    expect(await published({ path: users(b, 'nope', 'x') }))
+    .toEqual({ missing: 'path', nearest: users(b) })
+    expect(await published({ path: users(b, 'docs', 'nope') }))
+    .toEqual({ missing: 'path', nearest: users(b, 'docs') })
+  })
+
+  it('refuses plainly, & has no versions to give for, a user it can’t show', async () => {
+    const sum = getAddress(b)
+    const misspelt = sum.replace(/[a-f]/, (letter) => letter.toUpperCase()) === sum
+      ? sum.replace(/[A-F]/, (letter) => letter.toLowerCase())
+      : sum.replace(/[a-f]/, (letter) => letter.toUpperCase())
+    const nobody = testAccount().address.toLowerCase()
+    const cases = [
+      [misspelt, `“${misspelt}” isn’t a valid address.`],
+      [nobody, `No user ${getAddress(nobody)} is known.`],
+      [address, `${getAddress(address)} hasn’t published anything yet.`],
+    ]
+    for(const [segment, refused] of cases) {
+      expect(await published({ path: users(segment, 'docs') })).toEqual({ refused })
+      await expect(publishedVersions({ path: users(segment, 'docs'), device: uuidV7(), content: uuidV7() }))
+      .rejects.toMatchObject({ status: 404, body: { message: refused } })
+    }
+  })
+
+  it('gives a file’s versions as its own link does', async () => {
+    const at = ['docs', 'guide', 'intro']
+    const listing = await published({ author: b, device: bDevice, path: at }) as { contents: Array<{ uuid: string }> }
+    const [{ uuid: content }] = listing.contents
+    const versions = await publishedVersions({ path: users(b, ...at), device: bDevice, content })
+    expect(versions).toEqual(await publishedVersions({ author: b, device: bDevice, path: at, content }))
+    expect(versions).toHaveLength(1)
+  })
+
+  it('shows only what was published, even to its signed-in author (US2-6, US2-7)', async () => {
+    const root = await addSpot(current.source)
+    await current.source.V().has('User', 'address', b).addE('WRITES').to(__.V(root)).toList()
+    await seedTree(current.source, { root, tree: { docs: { draft: {} } } })
+    await signIn(b)
+    const shown = await published({ path: users(b, 'docs') }) as { children: Array<{ name: string }> }
+    expect(shown.children.map(({ name }) => name)).toEqual(['guide'])
+  })
+
+  it('walks into a user known only by what they published (US2-9)', async () => {
+    expect(await current.source.V().has('User', 'address', b).out('WRITES').hasNext()).toBe(false)
+    const { entries } = await published({ path: users() }) as { entries: Array<{ name: string }> }
+    expect(entries.map(({ name }) => name)).toContain(getAddress(b))
+    const shown = await published({ path: users(b, 'docs') }) as { children: Array<{ name: string }> }
+    expect(shown.children.map(({ name }) => name)).toEqual(['guide'])
   })
 })

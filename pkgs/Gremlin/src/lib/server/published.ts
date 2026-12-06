@@ -40,7 +40,7 @@ export interface Conglomeration {
 }
 
 export type Missing = (
-  | { missing: 'author' | 'updates' }
+  | { missing: 'author' | 'updates' | 'spot' }
   | { missing: 'path', nearest: Array<string> }
 )
 
@@ -80,6 +80,13 @@ export async function headOf(
   )
   return value == null ? undefined : CID.parse(value as string)
 }
+
+/** Whether any of `author`’s Devices has a recorded Update. */
+export const hasPublished = (
+  { source, author }: { source: Source, author: string },
+) => (
+  source.V().has('User', 'address', author).out('USES').out('COMMITS').out('SPANS').hasNext()
+)
 
 /** Each of `author`’s Devices, with its latest recorded Update, if any. */
 async function devicesOf({ source, author }: { source: Source, author: string }) {
@@ -223,22 +230,22 @@ const failing = (err: unknown): never => {
 
 /** `head`’s reader, & what it has at `path`. */
 async function readAt(
-  { source, blocks, author, head, path }:
-  { source: Source, blocks: Get, author: string, head: CID, path: Array<string> },
+  { source, blocks, author, head, path, from }:
+  { source: Source, blocks: Get, author: string, head: CID, path: Array<string>, from?: string },
 ) {
   const reader = await authoredBy(readerFor(head, blocks), head, author)
   const readerOf = creatorHeads({ source, blocks, author, own: reader })
-  return { reader, readerOf, found: await reader.at(path) }
+  return { reader, readerOf, found: await reader.at(path, from) }
 }
 
 /**
- * What `author` published at `path` from `device`, as its latest
- * Update has it, or from every device they’ve published from, when
- * `device` is absent or isn’t theirs.
+ * What `author` published at `path`, below Spot `from` or their root,
+ * from `device`, as its latest Update has it, or from every device
+ * they’ve published from, when `device` is absent or isn’t theirs.
  */
 export async function publishedAt(
-  { source, blocks, author: given, device, path }:
-  { source: Source, blocks: Get, author: string, device?: string, path: Array<string> },
+  { source, blocks, author: given, device, path, from }:
+  { source: Source, blocks: Get, author: string, device?: string, path: Array<string>, from?: string },
 ): Promise<PublishedResult> {
   const author = given.toLowerCase()
   try {
@@ -248,36 +255,41 @@ export async function publishedAt(
     if(named) {
       if(!named.head) return { missing: 'updates' }
       const head = CID.parse(named.head)
-      const { reader, readerOf, found } = await readAt({ source, blocks, author, head, path })
+      const { reader, readerOf, found } = await readAt({ source, blocks, author, head, path, from })
+      if('missing' in found && found.missing === 'spot') return { missing: 'spot' }
       if('missing' in found) return { missing: 'path', nearest: path.slice(0, found.missing) }
       return await listingOf({ reader, spots: found.spots, head, author, readerOf })
     }
-    return await conglomerate({ source, blocks, author, device, path, devices })
+    return await conglomerate({ source, blocks, author, device, path, from, devices })
   } catch(err) {
     return failing(err)
   }
 }
 
 async function conglomerate(
-  { source, blocks, author, device, path, devices }:
+  { source, blocks, author, device, path, from, devices }:
   {
     source: Source
     blocks: Get
     author: string
     device?: string
     path: Array<string>
+    from?: string
     devices: Awaited<ReturnType<typeof devicesOf>>
   },
 ): Promise<Missing | Conglomeration> {
   const published = devices.flatMap(({ device, head }) => (head ? [{ device, head }] : []))
   if(published.length === 0) return { missing: 'updates' }
-  const reads = (await Promise.all(published.map(async ({ device, head }) => {
+  const all = (await Promise.all(published.map(async ({ device, head }) => {
     const cid = CID.parse(head)
-    const { reader, readerOf, found } = await readAt({ source, blocks, author, head: cid, path })
+    const { reader, readerOf, found } = await readAt({ source, blocks, author, head: cid, path, from })
+    if('missing' in found && found.missing === 'spot') return []
     const { createdAt: at } = (await reader.updates()).at(-1)!.update
     const listing = 'missing' in found ? undefined : await listingOf({ reader, spots: found.spots, head: cid, author, readerOf })
-    return { device, head, at, found, listing }
-  }))).sort((a, b) => b.at.localeCompare(a.at) || b.device.localeCompare(a.device))
+    return [{ device, head, at, found, listing }]
+  }))).flat()
+  if(all.length === 0) return { missing: 'spot' }
+  const reads = all.sort((a, b) => b.at.localeCompare(a.at) || b.device.localeCompare(a.device))
   const listed = reads.flatMap(({ device, listing }) => (listing ? [{ device, listing }] : []))
   if(listed.length === 0) {
     const nearest = Math.max(...reads.map(({ found }) => ('missing' in found ? found.missing : path.length)))
@@ -316,14 +328,22 @@ async function conglomerate(
 
 /** The published versions of Content `content` at `path`, newest first (R7). */
 export async function publishedVersionsAt(
-  { source, blocks, author: given, device, path, content }:
-  { source: Source, blocks: Get, author: string, device: string, path: Array<string>, content: string },
+  { source, blocks, author: given, device, path, from, content }:
+  {
+    source: Source
+    blocks: Get
+    author: string
+    device: string
+    path: Array<string>
+    from?: string
+    content: string
+  },
 ): Promise<Array<Version>> {
   const author = given.toLowerCase()
   try {
     const head = await headOf({ source, author, device })
     if(!head) return []
-    const { readerOf, found } = await readAt({ source, blocks, author, head, path })
+    const { readerOf, found } = await readAt({ source, blocks, author, head, path, from })
     if('missing' in found) return []
     const held = found.spots.at(-1)!.contents.find(({ uuid }) => uuid === content)
     if(!held) return []

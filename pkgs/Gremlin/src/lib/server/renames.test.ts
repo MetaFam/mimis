@@ -302,6 +302,12 @@ describe('refusals (US4)', () => {
     await refused(() => rename(['image'], 'hat', to), 400, message)
   })
 
+  it('refuses “Mïmis” at the root, but not in a folder (017 FR-001)', async () => {
+    await refused(() => rename([], 'image', 'Mïmis'), 409, '“Mïmis” at the root is the system’s folder.')
+    await rename(['image'], 'hat', 'Mïmis')
+    expect(await names(b.root, ['image'])).toContain('Mïmis')
+  })
+
   it('refuses a name nothing is listed under (edge case)', async () => {
     await refused(() => rename(['image'], 'gone', 'here'), 404, 'No entry named “gone” at /image/')
     await refused(() => rename([], 'gone', 'here'), 404, 'No entry named “gone” at /')

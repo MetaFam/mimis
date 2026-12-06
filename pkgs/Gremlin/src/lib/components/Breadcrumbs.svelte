@@ -3,7 +3,7 @@
   import RenameDialog from './RenameDialog.svelte'
   import { listing, type Listing } from '#lib/remotes/listing.remote.js'
   import { published as readPublished } from '#lib/remotes/published.remote.js'
-  import type { Published } from '#lib/links.js'
+  import type { Reference } from '#lib/links.js'
   import { dropGenerator, navigateOnClick, toHTTP } from '#lib'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
   import {
@@ -22,7 +22,7 @@
     view?: View
     address: string | null
     /** The crumbs of this author’s published tree, read-only. */
-    published?: Published | null
+    published?: Reference | null
     onerror?: (msg: string) => void
   } = $props()
   let selected = $state<number | null>(null)
@@ -38,7 +38,7 @@
   const hereAt = async (path: Array<string>) => {
     if(!published) return listing({ path })
     const result = await readPublished({ ...published, path })
-    return 'missing' in result ? null : result
+    return 'missing' in result || 'entries' in result || 'refused' in result ? null : result
   }
   const inert = () => {}
 

@@ -1,6 +1,7 @@
 import gremlin from 'gremlin'
 import { v7 as uuidV7 } from 'uuid'
 import { error } from '@sveltejs/kit'
+import { isSystem, reservedAt } from '#lib/names.js'
 import settings from '#lib/settings.svelte.js'
 import { getSessionAddress } from './auth.ts'
 
@@ -322,8 +323,9 @@ export async function writeAll(
 }
 
 export async function mergePath({
-  containerId, path, now: createdAt, traversal,
+  source = g(), containerId, path, now: createdAt, traversal,
 }: {
+  source?: GraphTraversalSource
   containerId?: number | null
   path: Array<string>
   now?: string
@@ -331,16 +333,22 @@ export async function mergePath({
 }) {
   createdAt ??= new Date().toISOString()
   const address = await getSessionAddress({ throw: true })
-  if(traversal == null) traversal = await writeLayer()
 
   console.debug({ Path: { address, containerId } })
 
   if(containerId != null) {
-    await assertOwned({ ids: { container: containerId }, address })
-    traversal = g().V(containerId)
+    await assertOwned({ source, ids: { container: containerId }, address })
+    traversal = source.V(containerId)
   }
-
-  console.debug({ Path: { containerId } })
+  traversal ??= await writeLayer()
+  if(path.length > 0 && isSystem(path[0])) {
+    // A traversal can’t be both read & extended, & its `clone()`
+    // shares its steps, so it’s read & begun again from its start.
+    const { value: start } = await traversal.id().next()
+    if(start == null) throw new Error(`No Spot to make “${path[0]}” in.`)
+    if(await source.V(start).in_('WRITES').hasNext()) reservedAt([], path[0])
+    traversal = source.V(start)
+  }
 
   for(const elem of path) {
     traversal = (

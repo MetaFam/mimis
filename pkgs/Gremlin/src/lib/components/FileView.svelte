@@ -4,7 +4,7 @@
   import FileBrowser from './FileBrowser.svelte'
   import relocations, { follow } from '#lib/relocations.svelte.js'
   import { SPOTS, type View } from '#lib/views.js'
-  import type { Published } from '#lib/links.js'
+  import type { Reference } from '#lib/links.js'
 
   let {
     path = $bindable([]),
@@ -20,7 +20,7 @@
     view?: View
     me?: string | null
     /** Show this author’s published tree, read-only. */
-    published?: Published | null
+    published?: Reference | null
     hidden?: boolean
     onerror?: (msg: string) => void
   } = $props()

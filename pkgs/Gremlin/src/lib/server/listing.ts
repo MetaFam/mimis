@@ -42,6 +42,8 @@ export interface Child {
    * link it mounts has since moved (R7).
    */
   moved?: string
+  /** The system’s read-only folder (017). */
+  system?: true
 }
 
 /** A listed child, with how many entries its own listing shows. */

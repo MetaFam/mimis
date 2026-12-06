@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isHttpError } from '@sveltejs/kit'
-import { nameProblem, validName } from '#lib/names.js'
+import { nameProblem, reservedAt, validName } from '#lib/names.js'
 
 describe('validName (FR-007)', () => {
   it.each([
@@ -35,5 +35,25 @@ describe('validName (FR-007)', () => {
       expect(isHttpError(err)).toBe(true)
       expect(err).toMatchObject({ status: 400, body: { message: reason } })
     }
+  })
+})
+
+describe('reservedAt (017 FR-001)', () => {
+  it.each([['Mïmis'], [' Mïmis '], ['Mïmis'.normalize('NFD')]])('refuses %j at the root', (name) => {
+    try {
+      reservedAt([], name)
+      expect.unreachable()
+    } catch(err) {
+      expect(isHttpError(err)).toBe(true)
+      expect(err).toMatchObject({ status: 409, body: { message: '“Mïmis” at the root is the system’s folder.' } })
+    }
+  })
+
+  it.each([
+    [['docs'], 'Mïmis'],
+    [[], 'mïmis'],
+    [[], 'Mimis'],
+  ])('allows %j / %j', (parent, name) => {
+    expect(() => reservedAt(parent, name)).not.toThrow()
   })
 })

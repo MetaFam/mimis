@@ -5,7 +5,7 @@ import { holdingsOf } from '#lib/server/edits.js'
 import { listingAt } from '#lib/server/listing.js'
 import { relinkContent, relinkSpot } from '#lib/server/moves.js'
 import {
-  addSpot, attach, link, mount, transaction, type Id,
+  addSpot, attach, link, mount, seedUser, testAccount, transaction, type Id,
 } from '#lib/server/testing.js'
 
 const { statics: __ } = gremlin.process
@@ -75,6 +75,27 @@ describe('relinkSpot', () => {
   it('gives nothing when `from` doesn’t contain `what`', async () => {
     expect(await relinkSpot({ source, what, from: to, to: from, now, uuid: uuidV7() }))
     .toBeNull()
+  })
+})
+
+describe('relinkSpot to a root (017 FR-001)', () => {
+  beforeEach(async () => {
+    await link(source, { from, to: what, name: 'Mïmis' })
+  })
+  const move = (to: Id) => relinkSpot({ source, what, from, to, now, uuid: uuidV7() })
+
+  it('refuses to move a Spot named “Mïmis” to a root', async () => {
+    const { root } = await seedUser(source, { address: testAccount().address.toLowerCase() })
+    await expect(move(root)).rejects.toMatchObject({
+      status: 409, body: { message: '“Mïmis” at the root is the system’s folder.' },
+    })
+    expect(await edges(root, 'CONTAINS')).toEqual([])
+    expect(await edges(from, 'CONTAINS')).toHaveLength(1)
+  })
+
+  it('moves it between folders', async () => {
+    expect(await move(to)).toEqual(expect.any(String))
+    expect(await edges(to, 'CONTAINS')).toEqual([expect.objectContaining({ path: 'Mïmis', to: what })])
   })
 })
 

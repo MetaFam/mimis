@@ -1,3 +1,4 @@
+import { SYSTEM } from '#lib/names.js'
 import { SPOTS, queryOf, type View } from '#lib/views.js'
 
 /** A Mïmis link: a path in what `author` published, from `device` or every one. */
@@ -7,6 +8,8 @@ export interface Link {
   path: Array<string>
 }
 export type Published = Omit<Link, 'path'>
+/** A published tree: an author’s, or one reached through `/Mïmis/`, with no author. */
+export type Reference = Published | { author?: undefined, device?: string }
 
 const ADDRESS = /^0x[0-9a-f]{40}$/i
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -57,17 +60,21 @@ export function siteURL({ author, device, path }: Link, view: View = SPOTS) {
 }
 
 /**
- * The published reference in a site URL’s query: `null` for the
- * visitor’s own tree, & `'malformed'` for one that can’t be read.
+ * The published reference in a site URL’s query, or under `/Mïmis/`
+ * without an author: `null` for the visitor’s own tree, &
+ * `'malformed'` for one that can’t be read.
  */
-export function publishedOf(params: Pick<URLSearchParams, 'get' | 'has'>): Published | 'malformed' | null {
+export function publishedOf(
+  params: Pick<URLSearchParams, 'get' | 'has'>, path: Array<string> = [],
+): Reference | 'malformed' | null {
   const author = params.get('author')
   const device = params.get('device')
-  if(author == null && device == null) return null
-  if(author == null || !ADDRESS.test(author)) return 'malformed'
+  const system = author == null && path[0]?.normalize('NFC') === SYSTEM
+  if(author == null && device == null && !system) return null
+  if(!system && (author == null || !ADDRESS.test(author))) return 'malformed'
   if(device != null && !UUID.test(device)) return 'malformed'
   return {
-    author: author.toLowerCase(),
+    ...(author == null ? {} : { author: author.toLowerCase() }),
     ...(device == null ? {} : { device: device.toLowerCase() }),
   }
 }

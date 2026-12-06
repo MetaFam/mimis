@@ -6,7 +6,7 @@
   import { begin } from '#lib/uploads.svelte.js'
   import { RANK_DRAG, menuOn, navigateOnClick, toHTTP } from '#lib'
   import { sizeOf } from '#lib/size.js'
-  import type { Published } from '#lib/links.js'
+  import type { Reference } from '#lib/links.js'
 
   let {
     path,
@@ -27,7 +27,7 @@
     /** Opens a Content’s menu. */
     menu?: (evt: MouseEvent, content: Content) => void
     /** A published Spot’s Contents, which can’t be ranked or added to. */
-    published?: Published | null
+    published?: Reference | null
     onerror?: (msg: string) => void
   } = $props()
 

@@ -1644,3 +1644,116 @@ describe('a conglomeration (US6)', () => {
     expect(document.querySelector('menu.context')).toBeNull()
   })
 })
+
+describe('the system’s folder (017 US1)', () => {
+  const ADDRESS = `0xAbC${'1'.repeat(37)}`
+  const pathOf = (anchor: HTMLAnchorElement) => decodeURI(new URL(anchor.href).pathname) + new URL(anchor.href).search
+
+  beforeEach(() => {
+    published.mockReset()
+    listing.mockClear()
+  })
+
+  afterEach(() => {
+    listing.mockReset()
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({
+        layers: [1], own: 1,
+        contents: [],
+        children: [{ name: 'listed', ids: [2], parents: [1], contents: [], container: true, childCount: 1 }],
+      }),
+      { refresh },
+    ))
+  })
+
+  it('lists a program’s entries as links into it, & nothing else', async () => {
+    published.mockResolvedValue({ entries: [{ name: ADDRESS }] })
+    await render(FileBrowser, { props: { path: ['Mïmis', 'users'], published: {} } })
+    await vi.waitFor(() => expect(document.querySelector('.folders a')).not.toBeNull())
+    expect(published).toHaveBeenCalledWith({ path: ['Mïmis', 'users'] })
+    expect(listing).not.toHaveBeenCalled()
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('nav.details a')]
+    expect(links.map(({ textContent }) => textContent)).toEqual([`${ADDRESS}/`])
+    expect(pathOf(links[0])).toBe(`/Mïmis/users/${ADDRESS}/`)
+    expect(document.querySelectorAll('[draggable="true"]')).toHaveLength(0)
+    const opened = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    links[0].dispatchEvent(opened)
+    expect(opened.defaultPrevented).toBe(false)
+    expect(document.querySelector('menu.context')).toBeNull()
+  })
+
+  it.each(['icons', 'table'])('shows the root’s `Mïmis` last & inert, in the %s layout', async (layout) => {
+    settings.detailsView = layout as 'icons' | 'table'
+    const docs = { name: 'docs', ids: [2], parents: [1], contents: [], container: true, childCount: 0 }
+    const system = { name: 'Mïmis', ids: [9], parents: [], contents: [], container: true, childCount: 1, system: true as const }
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({ layers: [1], own: 1, contents: [], children: [docs, system] }),
+      { refresh },
+    ))
+    await render(FileBrowser, { props: { path: [] } })
+    const rows = await vi.waitFor(() => {
+      const rows = [...document.querySelectorAll<HTMLElement>('nav.details ul[data-screen="A"] > li, nav.details tbody tr')]
+      expect(rows).toHaveLength(2)
+      return rows
+    })
+    const [, last] = rows
+    expect(last.textContent).toContain('Mïmis')
+    expect(last.querySelector('[draggable="true"]')).toBeNull()
+    expect(last.getAttribute('draggable')).not.toBe('true')
+    const opened = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    last.dispatchEvent(opened)
+    expect(opened.defaultPrevented).toBe(false)
+    expect(rows[0].querySelector('[draggable="true"]') ?? rows[0].getAttribute('draggable')).toBeTruthy()
+    expect(drops.map(({ path }) => path().join('/'))).not.toContain('Mïmis')
+    vi.mocked(addFiles).mockClear()
+    last.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }))
+    expect(addFiles).not.toHaveBeenCalled()
+  })
+})
+
+describe('walking into a user’s tree (017 US2)', () => {
+  const B = `0x${'b2'.repeat(20)}`
+  const at = ['Mïmis', 'users', B, 'docs']
+  const pathOf = (anchor: HTMLAnchorElement) => decodeURI(new URL(anchor.href).pathname) + new URL(anchor.href).search
+  const showing = async (result: unknown) => {
+    published.mockReset()
+    published.mockResolvedValue(result)
+    await render(FileBrowser, { props: { path: at, published: {} } })
+    await vi.waitFor(() => expect(published).toHaveBeenCalledWith({ path: at }))
+  }
+
+  it.each([
+    [{ refused: `No user ${B} is known.` }, `No user ${B} is known.`],
+    [{ missing: 'spot' }, 'That place isn’t in this author’s published files.'],
+  ])('says why for %j', async (result, message) => {
+    await showing(result)
+    const status = await vi.waitFor(() => {
+      const status = document.querySelector('[role="status"]')
+      expect(status).not.toBeNull()
+      return status!
+    })
+    expect(status.textContent!.replace(/\s+/g, ' ').trim()).toBe(message)
+  })
+
+  it('keeps a conglomeration’s links in the walk, with no author', async () => {
+    await showing({
+      conglomeration: true,
+      devices: [{ device: DEVICE, head: 'bafy1', at: '2026-12-01T00:00:00.000Z' }],
+      children: [
+        { name: 'x', ids: ['x1'], parents: ['d1'], contents: [], container: true, childCount: 1, devices: [DEVICE] },
+        {
+          name: 'f', ids: ['f1'], parents: ['d1'], container: false, childCount: 0, devices: [DEVICE],
+          contents: [file('c1', { device: DEVICE })],
+        },
+      ],
+      contents: [],
+      mounts: [],
+      unresolved: [],
+    })
+    await vi.waitFor(() => expect(document.querySelector('.conglomeration')).not.toBeNull())
+    expect([...document.querySelectorAll<HTMLAnchorElement>('.folders a')].map(pathOf))
+    .toEqual([`/Mïmis/users/${B}/docs/x/`])
+    expect([...document.querySelectorAll<HTMLAnchorElement>('.conglomeration table.files a')].map(pathOf))
+    .toEqual([`/Mïmis/users/${B}/docs/f/?device=${DEVICE}&content=c1`])
+  })
+})

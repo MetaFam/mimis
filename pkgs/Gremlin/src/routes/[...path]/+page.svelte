@@ -32,12 +32,11 @@
   import Background from '#assets/background.svg'
 
   let errorMsg = $state<string | null>(null)
-  let path = $state(
-    page.params.path?.split('/').filter(Boolean) ?? []
-  )
+  const initial = page.params.path?.split('/').filter(Boolean) ?? []
+  let path = $state(initial)
   let view = $state(viewOf(page.url.searchParams))
   /** The published tree the address names, if it names one. */
-  let reference = $state(publishedOf(page.url.searchParams))
+  let reference = $state(publishedOf(page.url.searchParams, initial))
   const published = $derived(reference === 'malformed' ? null : reference)
   let dualPanes = $state(false)
   let query = $state('')
@@ -74,7 +73,7 @@
       ?? []
     )
     view = viewOf(to?.url.searchParams ?? new URLSearchParams())
-    reference = publishedOf(to?.url.searchParams ?? new URLSearchParams())
+    reference = publishedOf(to?.url.searchParams ?? new URLSearchParams(), path)
   })
 
   function log(msg: unknown) {
