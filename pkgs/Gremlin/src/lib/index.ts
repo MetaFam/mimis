@@ -6,6 +6,7 @@ import { moveContent } from '#lib/remotes/moveContent.remote.js'
 import { listing } from '#lib/remotes/listing.remote.js'
 import { spotId } from '#lib/remotes/spotId.remote.js'
 import { addFiles } from '#lib/ipfs.js'
+import uploads, { begin, type Drop, type UploadItem } from '#lib/uploads.svelte.js'
 import { splitName } from '#lib/mimetypes.js'
 import type { Node, DirNode } from '../types'
 
@@ -344,12 +345,10 @@ export const RANK_DRAG = 'application/x-mimis-rank'
 
 export function dropGenerator(
   {
-    path: currentPath, log = () => {}, placement = () => 'nest', named = null, moves = true,
-    onerror,
+    path: currentPath, placement = () => 'nest', named = null, moves = true, onerror,
   }:
   {
     path: () => Array<string>
-    log?: (msg: unknown) => void
     placement?: () => Placement | Promise<Placement>
     /** An entry’s own name, which files named for it are placed onto. */
     named?: string | null
@@ -359,69 +358,84 @@ export function dropGenerator(
     onerror?: (msg: string) => void
   }
 ) {
-  async function process(
-    entries: Array<FileSystemIntrospection> | null = null,
-    destination: Array<string> = [],
-  ) {
-    const placed = await placement()
-    const dispatch = (
-      async (
-        entry: FileSystemIntrospection | null,
-        path: Array<string>,
-        top = false,
-      ) => {
-        if(!entry) return
+  interface Gathered {
+    item: UploadItem
+    entry: FileSystemFileEntry
+    /** The folders between the destination & the file. */
+    path: Array<string>
+    /** The name of the dropped entry it was found in. */
+    root: string
+    top: boolean
+  }
 
-        const newPath = [...path, entry.name]
-        // ToDo: Replace with filter functions that certify type
-        if((entry as FileSystemEntry).isDirectory) {
-          await readDirEntry(entry as FileSystemDirectoryEntry, newPath)
-        } else if((entry as FileSystemHandle).kind === 'directory') {
-          await readDirHandle(entry as FileSystemDirectoryHandle, newPath)
-        } else {
-          const file = await fileOf(entry as FileSystemFileEntry)
-          if(settings.debugging) {
-            log?.(`Adding: ${file.type} @ /${path.join('/')}.`)
+  // Every file is found before any is uploaded, so the total is known
+  // early & a file that can’t be read fails alone rather than the walk.
+  async function gather(entries: Array<FileSystemIntrospection>, drop: Drop) {
+    const found: Array<Gathered> = []
+    const visit = async (
+      entry: FileSystemIntrospection,
+      path: Array<string>,
+      root: string,
+      top = false,
+    ) => {
+      const within = [...path, entry.name]
+      if((entry as FileSystemEntry).isDirectory) {
+        const reader = (entry as FileSystemDirectoryEntry).createReader()
+        const read = async () => (
+          uploads.stopping ? [] : entriesOf(reader)
+        )
+        try {
+          for(let batch = await read(); batch.length > 0; batch = await read()) {
+            for(const child of batch) await visit(child, within, root)
           }
-          await addFiles({
-            files: [file],
-            path,
+        } catch(err) {
+          await drop.found(within.join('/')).run(() => Promise.reject(err))
+        }
+      } else if((entry as FileSystemHandle).kind === 'directory') {
+        console.warn({ 'Unimplmented readDirHandle': { entry, path } })
+      } else {
+        found.push({
+          item: drop.found(within.join('/')),
+          entry: entry as FileSystemFileEntry,
+          path,
+          root,
+          top,
+        })
+      }
+    }
+    for(const entry of entries) await visit(entry, [], entry.name, true)
+    drop.reading = false
+    return found
+  }
+
+  async function process(
+    entries: Array<FileSystemIntrospection>,
+    destination: Array<string>,
+  ) {
+    const drop = begin(destination)
+    try {
+      const placed = await placement()
+      const refreshed = new Set<string>()
+      for(const { item, entry, path, root, top } of await gather(entries, drop)) {
+        if(uploads.stopping) break
+        await item.run(async () => (
+          addFiles({
+            files: [await fileOf(entry)],
+            path: [...destination, ...path],
             ...(top ? (
-              placeFile(placed, file.name, named)
+              placeFile(placed, entry.name, named)
             ) : (
               { onto: false, alternative: false }
             )),
           })
+        ))
+        if(!top && item.outcome === 'added' && !refreshed.has(root)) {
+          refreshed.add(root)
+          listing({ path: destination }).refresh()
         }
       }
-    )
-
-    async function readDirEntry(
-      dir: FileSystemDirectoryEntry,
-      path: Array<string>,
-    ) {
-      const reader = dir.createReader()
-
-      const readBatch = async () => {
-        const entries = await entriesOf(reader)
-        if(entries.length === 0) return
-        for(const entry of entries) {
-          await dispatch(entry, path)
-        }
-        await readBatch()
-      }
-      await readBatch()
-    }
-
-    async function readDirHandle(
-      dir: FileSystemDirectoryHandle,
-      path: Array<string>,
-    ) {
-      console.warn({ 'Unimplmented readDirHandle': { dir, path } })
-    }
-
-    for(const entry of entries ?? []) {
-      await dispatch(entry, destination, true)
+    } finally {
+      drop.settle()
     }
   }
 
@@ -465,7 +479,6 @@ export function dropGenerator(
       if(drop.entries.length === 0 && !moves) return
       if(drop.entries.length > 0) {
         await process(drop.entries, drop.destination)
-        listing({ path: drop.destination }).refresh()
       } else {
         // Drag sources carry what they are, its id, & the Spot it
         // hangs from, as `data-kind`, `data-id`, & `data-from`.

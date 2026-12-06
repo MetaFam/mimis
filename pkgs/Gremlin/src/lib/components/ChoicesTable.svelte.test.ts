@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-svelte'
+import uploads, { dismiss } from '#lib/uploads.svelte.js'
 import ChoicesTable from './ChoicesTable.svelte'
 
 const { ranking, place, addFiles, refresh, row } = vi.hoisted(() => {
@@ -30,6 +31,8 @@ vi.mock('#lib/remotes/listing.remote.js', () => ({
 vi.mock('#lib/ipfs.js', () => ({ addFiles }))
 
 afterEach(() => {
+  for(const drop of uploads.drops) drop.settle()
+  dismiss()
   document.body.innerHTML = ''
   place.mockClear()
   addFiles.mockClear()
@@ -154,6 +157,12 @@ describe('ChoicesTable', () => {
       expect(files.map(({ name }) => name)).toEqual(['🎩 new hat.svg'])
       await vi.waitFor(() => expect(refresh).toHaveBeenCalled())
       expect(place).not.toHaveBeenCalled()
+      expect(uploads.drops.map(({ destination, state }) => ({ destination, state }))).toEqual([
+        { destination: ['image', 'hat'], state: 'finished' },
+      ])
+      expect(uploads.drops[0].items.map(({ path, outcome }) => [path, outcome])).toEqual([
+        ['🎩 new hat.svg', 'added'],
+      ])
     })
 
     it('mark the row they’re over', async () => {
@@ -182,13 +191,16 @@ describe('ChoicesTable', () => {
       expect(addFiles).not.toHaveBeenCalled()
     })
 
-    it('report a version the Spot refuses', async () => {
-      addFiles.mockResolvedValueOnce([{ error: '“text/plain” can’t be a version of “image/svg+xml”.' }] as never)
+    it('report a version the Spot refuses on its upload (014 US2)', async () => {
+      const refused = '“text/plain” can’t be a version of “image/svg+xml”.'
+      addFiles.mockRejectedValueOnce(new Error(refused))
       const { rows, onerror } = await shown()
       dropFiles(rows[0], new File(['hi'], 'hat.txt', { type: 'text/plain' }))
-      await vi.waitFor(() => (
-        expect(onerror).toHaveBeenCalledWith('“text/plain” can’t be a version of “image/svg+xml”.')
-      ))
+      await vi.waitFor(() => expect(uploads.drops[0]?.state).toBe('finished'))
+      expect(uploads.drops[0].items.map(({ path, outcome, reason }) => [path, outcome, reason])).toEqual([
+        ['hat.txt', 'failed', refused],
+      ])
+      expect(onerror).not.toHaveBeenCalled()
     })
   })
 

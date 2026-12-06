@@ -124,10 +124,7 @@
     if((evt as ToggleEvent).newState === 'open') load()
   }}
 >
-  <header>
-    <h2>Publish</h2>
-    <button command="close" commandfor="publish">✘</button>
-  </header>
+  <h2>Publish</h2>
   {#if ready && lists}
     {#await lists}
       <img src={spinner} alt="Loading…"/>
@@ -222,6 +219,7 @@
       {/if}
     {/if}
   </output>
+  <button type="button" class="close" aria-label="Close dialog" command="close" commandfor="publish">✘</button>
 </dialog>
 
 <style>
@@ -247,18 +245,8 @@
     outline-offset: 2px;
   }
 
-  header {
-    display: flex;
-    justify-content: space-between;
-
-    & h2 {
-      margin: 0;
-    }
-
-    & button {
-      background: transparent;
-      border: none;
-    }
+  h2 {
+    margin: 0;
   }
 
   dialog {
@@ -271,13 +259,6 @@
     display: flex;
     justify-content: space-between;
     gap: 1ch;
-  }
-
-  menu {
-    display: flex;
-    justify-content: flex-start;
-    gap: 0.5rem;
-    padding: 0;
   }
 
   img {

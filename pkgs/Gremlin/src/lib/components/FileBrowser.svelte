@@ -33,7 +33,6 @@
     me = null,
     published = null,
     onerror = () => {},
-    log = () => {},
    }: {
     path: Array<string>
     query?: string
@@ -43,7 +42,6 @@
     /** What’s shown is this author’s published tree, read-only. */
     published?: Published | null
     onerror?: (msg: string) => void
-    log?: (msg: unknown) => void
   } = $props()
 
   // Files dropped anywhere on a page of Contents are alternatives. A
@@ -51,7 +49,6 @@
   const dropped = (
     dropGenerator({
       path: () => path,
-      log,
       onerror: (msg) => onerror(msg),
       placement: async () => {
         const here = await listing({ path })
@@ -399,7 +396,6 @@
                 } (key)}
                   {@const { target } = published ? { target: inert } : dropGenerator({
                     path: () => at,
-                    log,
                     onerror,
                     placement: () => 'entry',
                     named,
@@ -450,7 +446,6 @@
           } (key)}
             {@const { target } = published ? { target: inert } : dropGenerator({
               path: () => at,
-              log,
               onerror,
               placement: () => 'entry',
               named,

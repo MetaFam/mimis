@@ -3,6 +3,7 @@
   import { place, ranking } from '#lib/remotes/ranking.remote.js'
   import { listing, type Content } from '#lib/remotes/listing.remote.js'
   import { addFiles } from '#lib/ipfs.js'
+  import { begin } from '#lib/uploads.svelte.js'
   import { RANK_DRAG, menuOn, navigateOnClick, toHTTP } from '#lib'
   import { sizeOf } from '#lib/size.js'
   import type { Published } from '#lib/links.js'
@@ -79,10 +80,13 @@
     }
     busy = true
     try {
-      const [added] = await addFiles({ path, files: [file], onto: true, content: row.uuid })
-      if(added != null && typeof added === 'object' && 'error' in added) {
-        throw new Error(String(added.error))
-      }
+      const drop = begin(path)
+      const item = drop.found(file.name)
+      drop.reading = false
+      await item.run(() => (
+        addFiles({ path, files: [file], onto: true, content: row.uuid })
+      ))
+      drop.settle()
       ranking({ path }).refresh()
       listing({ path }).refresh()
     } catch(err) {

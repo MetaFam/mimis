@@ -14,7 +14,6 @@
     published = null,
     hidden = false,
     onerror = () => {},
-    log = () => {},
   }: {
     path?: Array<string>
     query?: string
@@ -24,7 +23,6 @@
     published?: Published | null
     hidden?: boolean
     onerror?: (msg: string) => void
-    log?: (msg: unknown) => void
   } = $props()
 
   // Only what’s renamed or moved after this pane opens moves it.
@@ -42,7 +40,7 @@
     <Breadcrumbs bind:path bind:view address={me} {published} {onerror}/>
   </nav>
   <section id="files">
-    <FileBrowser bind:path bind:query bind:view {me} {published} {onerror} {log}/>
+    <FileBrowser bind:path bind:query bind:view {me} {published} {onerror}/>
   </section>
 </section>
 

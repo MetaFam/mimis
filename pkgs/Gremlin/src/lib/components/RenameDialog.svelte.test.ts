@@ -52,6 +52,16 @@ describe('RenameDialog', () => {
     expect([input.selectionStart, input.selectionEnd]).toEqual([0, 4])
   })
 
+  it('holds a green Rename, then a red Cancel, in its menu', async () => {
+    const { button } = await opened()
+    expect(button('Rename').classList).toContain('add')
+    expect(button('Cancel').classList).toContain('cancel')
+    expect(
+      button('Rename').compareDocumentPosition(button('Cancel'))
+      & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
   it('renames, refreshes the parent’s listing, & gives the new path', async () => {
     const { dialog, type, button, onrenamed, onerror } = await opened()
     type('hats')
@@ -71,6 +81,15 @@ describe('RenameDialog', () => {
     shown.type('hats')
     await close(shown)
     await vi.waitFor(() => expect(shown.onclose).toHaveBeenCalled())
+    expect(renameSpot).not.toHaveBeenCalled()
+  })
+
+  it('closes on ✘ without renaming', async () => {
+    const { dialog, type, onclose } = await opened()
+    type('hats')
+    dialog.querySelector<HTMLButtonElement>(':scope > button.close')!.click()
+    await vi.waitFor(() => expect(onclose).toHaveBeenCalled())
+    expect(dialog.open).toBe(false)
     expect(renameSpot).not.toHaveBeenCalled()
   })
 

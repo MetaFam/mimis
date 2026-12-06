@@ -11,27 +11,25 @@
   function regexFilter(evt: SubmitEvent) {
     evt.preventDefault()
     const form = evt.currentTarget as HTMLFormElement
-    if((evt.submitter as HTMLInputElement)?.value !== 'cancel') {
-      const formData = new FormData(form)
-      const regexString = formData.get('regex')?.valueOf()
-      if(!regexString) return
-      if(typeof(regexString) !== 'string') {
-        throw new Error(`Got a ${typeof(regexString)} regular expression.`)
-      }
-      const regex = new RegExp(regexString)
+    const formData = new FormData(form)
+    const regexString = formData.get('regex')?.valueOf()
+    if(!regexString) return
+    if(typeof(regexString) !== 'string') {
+      throw new Error(`Got a ${typeof(regexString)} regular expression.`)
+    }
+    const regex = new RegExp(regexString)
 
-      if(tree == null) return
-      walk({
-        tree,
-        walker: {
-          descendingTo({ root }: { root: Node }) {
-            if(regex.test(root.title)) {
-              root.selected = false
-            }
+    if(tree == null) return
+    walk({
+      tree,
+      walker: {
+        descendingTo({ root }: { root: Node }) {
+          if(regex.test(root.title)) {
+            root.selected = false
           }
         }
-      })
-    }
+      }
+    })
     form.reset()
     regexDialog?.close()
   }
@@ -39,13 +37,11 @@
   function clearUnselected(evt: SubmitEvent) {
     evt.preventDefault()
     if(!tree) throw new Error('No tree to filter.')
-    if((evt.submitter as HTMLInputElement)?.value !== 'cancel') {
-      const ret = filter({
-        tree,
-        fn: (node: Node) => (node.selected !== false),
-      })
-      if(isDirNode(ret)) tree = ret
-    }
+    const ret = filter({
+      tree,
+      fn: (node: Node) => (node.selected !== false),
+    })
+    if(isDirNode(ret)) tree = ret
     eraseDialog?.close()
   }
 </script>
@@ -161,10 +157,15 @@
       <input name="regex" required/>
       <menu>
         <button name="action" value="import" class="add">Unselect</button>
-        <button name="action" value="cancel" class="cancel">Cancel</button>
+        <button
+          type="button"
+          class="cancel"
+          onclick={() => regexDialog?.close()}
+        >Cancel</button>
       </menu>
     </fieldset>
   </form>
+  <button type="button" class="close" aria-label="Close dialog" onclick={() => regexDialog?.close()}>✘</button>
 </dialog>
 
 <dialog bind:this={eraseDialog}>
@@ -172,11 +173,16 @@
     <fieldset>
       <legend>Clear Unselected</legend>
       <menu>
-        <button name="action" value="clear">Clear</button>
-        <button name="action" value="cancel">Cancel</button>
+        <button name="action" value="clear" class="add">Clear</button>
+        <button
+          type="button"
+          class="cancel"
+          onclick={() => eraseDialog?.close()}
+        >Cancel</button>
       </menu>
     </fieldset>
   </form>
+  <button type="button" class="close" aria-label="Close dialog" onclick={() => eraseDialog?.close()}>✘</button>
 </dialog>
 
 <style>

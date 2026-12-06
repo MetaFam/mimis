@@ -18,12 +18,10 @@
 
       const form = evt.currentTarget as HTMLFormElement
       const formData = new FormData(form)
-      if((evt.submitter as HTMLInputElement)?.value !== 'cancel') {
-        const terminal = formData.getAll('path') as Array<string>
-        const containerId = await spotId({ path: container })
-        await upsertSpot({ containerId, subdirectory: terminal })
-        void listing({ path: container }).refresh()
-      }
+      const terminal = formData.getAll('path') as Array<string>
+      const containerId = await spotId({ path: container })
+      await upsertSpot({ containerId, subdirectory: terminal })
+      void listing({ path: container }).refresh()
       self.requestClose()
       form.reset()
     } catch(err) {
@@ -58,7 +56,5 @@
       </menu>
     </fieldset>
   </form>
+  <button type="button" class="close" aria-label="Close dialog" command="close" commandfor="add-spot">✘</button>
 </dialog>
-
-<style>
-</style>

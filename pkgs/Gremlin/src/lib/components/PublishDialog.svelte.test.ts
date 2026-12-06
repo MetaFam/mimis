@@ -90,6 +90,16 @@ describe('PublishDialog', () => {
     await vi.waitFor(() => expect(document.querySelector('dialog#publish img[alt="Loading…"]')).not.toBeNull())
   })
 
+  it('closes on ✘ without publishing', async () => {
+    await open()
+    await vi.waitFor(() => expect(button('Publish')).toBeDefined())
+    const dialog = document.querySelector<HTMLDialogElement>('dialog#publish')!
+    dialog.querySelector<HTMLButtonElement>(':scope > button.close')!.click()
+    await vi.waitFor(() => expect(dialog.open).toBe(false))
+    expect(preparePublish).not.toHaveBeenCalled()
+    expect(signTypedData).not.toHaveBeenCalled()
+  })
+
   it('lists staged & unstaged Spots by path, with a summary', async () => {
     await open()
     await vi.waitFor(() => expect(rows('Staged')).toEqual(['/ new']))

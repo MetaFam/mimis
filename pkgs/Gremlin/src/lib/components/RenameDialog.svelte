@@ -64,10 +64,11 @@
     </label>
     <p id="rename-problem" class="problem">{problem ?? ''}</p>
     <menu>
-      <button type="button" onclick={() => dialog?.close()}>Cancel</button>
-      <button type="submit" disabled={problem != null}>Rename</button>
+      <button type="submit" class="add" disabled={problem != null}>Rename</button>
+      <button type="button" class="cancel" onclick={() => dialog?.close()}>Cancel</button>
     </menu>
   </form>
+  <button type="button" class="close" aria-label="Close dialog" onclick={() => dialog?.close()}>✘</button>
 </dialog>
 
 <style>
@@ -80,12 +81,5 @@
   .problem {
     min-height: 1lh;
     color: color-mix(in oklab, currentcolor 40%, crimson 60%);
-  }
-
-  menu {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    padding: 0;
   }
 </style>

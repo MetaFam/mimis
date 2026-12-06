@@ -14,6 +14,7 @@
   import NewFiles from '#lib/components/NewFiles.svelte'
   import ImportDirectoryDialog, {
   } from '#lib/components/ImportDirectoryDialog.svelte'
+  import UploadsDialog from '#lib/components/UploadsDialog.svelte'
   import FileView from '#lib/components/FileView.svelte'
   import PublishDialog from '#lib/components/PublishDialog.svelte'
   import NoticesDialog from '#lib/components/NoticesDialog.svelte'
@@ -377,7 +378,6 @@
               me={whoAmI}
               {published}
               onerror={(msg: string) => (errorMsg = msg)}
-              {log}
             />
             {#if dualPanes}
               <FileView
@@ -386,7 +386,6 @@
                 {published}
                 hidden={partsOf(query).length > 0}
                 onerror={(msg: string) => (errorMsg = msg)}
-                {log}
               />
             {/if}
           </div>
@@ -455,6 +454,7 @@
       bind:self={importDirectoryDialog}
       {path}
     />
+    <UploadsDialog/>
     <PublishDialog me={whoAmI}/>
     {#if showNotices}
       <NoticesDialog
