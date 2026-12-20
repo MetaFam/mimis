@@ -15,6 +15,7 @@
 - Q: Which peers join gossipsub to announce and collect Updates? → A: An always-on, server-side peer for each Mïmis deployment, running beside its graph and storage node. Publishing announces through it, and it collects into that deployment's graph. Browsers don't join the channel.
 - Q: Which devices' latest Updates does each peer re-announce? → A: Only those of devices that publish through its own deployment. A peer that joins asks the peers it connects to, once, for the latest Update of every device they have recorded, and verifies each reply like an announcement (FR-015).
 - Q: Which authors does a peer accept Updates from? → A: Any validly signed author, except addresses on the deployment operator's blocklist, with a cap on how many authors new to the graph are recorded each hour (FR-016, FR-017).
+- Q: Does a peer keep its own copy of the Updates it collects? → A: No. It records them only, and published views fetch their blocks on demand from wherever they're served (FR-018).
 
 ## Context
 
@@ -110,6 +111,7 @@ A signed-in user can see that collection is working: whether their deployment's 
 - A collector's graph is unreachable: announcements are dropped, not queued without bound, and collection resumes when the graph returns.
 - An author is blocked after B has already recorded their Updates: those records stay, as contributions are never destroyed (Principle I), but nothing new from them is recorded or included in B's catch-up replies. Unblocking resumes collection with the next announcement.
 - Authors who publish through the deployment itself never count against its new-author cap.
+- A collected author's blocks are no longer served by any reachable node: the Update stays recorded, and that author's published view says plainly that their published tree can't be fetched right now, rather than showing an error code.
 - The broadcast channel's name changes between app versions: peers on different names don't hear each other, and that's an accepted break, not corruption.
 - The deployment's peer restarts: it rebuilds the set of devices to re-announce from its graph, so nothing has to be published again for re-announcing to resume.
 - An Update is published while the deployment's peer is down: the peer announces that device's latest Update once it is back, through re-announcing.
@@ -134,6 +136,7 @@ A signed-in user can see that collection is working: whether their deployment's 
 - **FR-015**: When a peer joins the channel, it MUST ask each peer it connects to, once, for the latest Update address of every device that peer has recorded, and each peer MUST answer such requests. Every address in a reply MUST be handled as an announcement (FR-005 to FR-009). Answering MUST be limited per requesting peer, at most one full reply a minute.
 - **FR-016**: The deployment operator MUST be able to block and unblock author addresses. A peer MUST NOT record Updates from a blocked author, and MUST leave blocked authors out of its catch-up replies. Blocking MUST NOT delete what was already recorded.
 - **FR-017**: A peer MUST record Updates from at most 20 authors new to its graph each hour, not counting authors who publish through its own deployment. An Update deferred by the cap MUST be recorded if announced again once there is room.
+- **FR-018**: A peer MUST NOT keep its own copy of collected Updates or the versions they link: it records each Update's author, device, sequence, and address only, and published views fetch blocks on demand. When those blocks can't be fetched, the published view MUST say so plainly (011 FR-016).
 - **FR-014**: Only Update addresses MUST ever be sent on the channel: no session data, unpublished changes, or anything not already public.
 
 ### Key Entities
@@ -164,7 +167,7 @@ A signed-in user can see that collection is working: whether their deployment's 
 - The broadcast channel is libp2p gossipsub, as the request names. Peers run server-side, beside each deployment's graph and storage node; the plan decides how (for example, through the storage node's own pubsub) and how peers find each other.
 - "Username" means the author's Ethereum address. There is no other name for a user, and none is added here.
 - "The appropriate place in the user's graph" is where "Record Update" already records: `Users` → `User` (address) → `Device` (device id) → `Updates`. Importing a collected tree into the browsable graph or merging trees stays out of scope, as in 003 and 011.
-- "The most recent published version of the database" means each device's latest Update address. Only addresses travel on the channel; Updates and their versions are fetched from public storage as today.
+- "The most recent published version of the database" means each device's latest Update address. Only addresses travel on the channel; Updates and their versions are fetched from public storage as today, and collectors don't replicate them, so an author's published tree stays available only while some node serves it.
 - Every peer collects every author it hears except those its operator blocks. Per-user following or muting, and shared blocklists between deployments, are out of scope.
 - Discovering authors on-chain (granite's registry) is out of scope; the channel is the only discovery added here.
 - Peers don't re-announce devices they only collected; the network's memory of them travels through catch-up replies instead.
