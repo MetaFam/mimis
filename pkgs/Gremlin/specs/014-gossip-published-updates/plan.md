@@ -34,7 +34,7 @@ Each deployment's Kubo node joins the gossipsub topic `/mimis/1/updates`. When a
 
 | Principle | Status | How |
 |---|---|---|
-| I. Public Collaboration | Pass | Only public CIDs travel (FR-014). Every recording is attributed by the Update's own signature (FR-006). No central server: DHT rendezvous and peering (R11). Blocking never deletes (FR-016). |
+| I. Public Collaboration (1.1.0) | Pass | Only public CIDs travel (FR-014). Every recording is attributed by the Update's own signature (FR-006). No central server for the channel: DHT rendezvous and peering (R11). Blocking never deletes (FR-016). Human Passport is the operator-chosen attester that 1.1.0 allows: it gates only authors with no recorded Updates, and its outage or a spent budget only defers them (FR-017). Publishing, reading, verifying, and known authors never touch it. |
 | II. Succinct Code | Pass | Reuses Kubo's gossipsub, `recordUpdate`, `validateUpdate`, `mst.ts`, and `headOf`, with no new libp2p stack (R1). Two small refactors (`devices.ts`, `kuboBlocks(client)`) exist only so the peer can import existing code. Malformed input is dropped with a reason at the network edge, because gossip input is expected to be dirty, the same stance granite takes. Internal invariants still throw. |
 | III. Thorough Tests | Pass | Each FR has tests written first (see Testing). Graph tests run against real JanusGraph in rolled-back transactions. Codec and Update tests use real DAG-CBOR and real EIP-712 signatures. Pubsub tests use a real Kubo. |
 | IV. Minimal Comments | Pass | Comments only for why, such as why catch-up entries skip the per-origin limit (R5) and why failed CIDs aren't remembered. |
