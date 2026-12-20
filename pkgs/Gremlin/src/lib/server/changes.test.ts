@@ -82,9 +82,18 @@ describe('rootOf', () => {
     expect(await rootOf({ source, address })).toBe(root)
   })
 
-  it('throws for a user with no root', async () => {
-    await expect(rootOf({ source, address: newAddress() }))
-    .rejects.toThrow(/^No root Spot for 0x[0-9a-f]{40}\.$/)
+  it('makes a root, & its User, for an address with none, once', async () => {
+    const fresh = newAddress()
+    const made = await rootOf({ source, address: fresh })
+    expect(await rootOf({ source, address: fresh })).toBe(made)
+    const { value: count } = await (
+      source.V().has('User', 'address', fresh).out('WRITES').count().next()
+    )
+    expect(Number(count)).toBe(1)
+    const { value: included } = await (
+      source.V().has('User', 'address', fresh).in_('INCLUDES').hasLabel('Users').count().next()
+    )
+    expect(Number(included)).toBe(1)
   })
 })
 

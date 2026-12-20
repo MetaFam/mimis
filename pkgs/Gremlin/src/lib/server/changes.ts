@@ -3,7 +3,7 @@ import { error } from '@sveltejs/kit'
 import { compareBytes } from '#lib/mst.js'
 import type { Kind } from '#lib/server/edits.js'
 import {
-  edgeId, ownersOf, type GraphTraversalSource, type Id,
+  edgeId, ownersOf, rootFor, type GraphTraversalSource, type Id,
 } from '#lib/server/janusgraph.js'
 
 const { statics: __ } = gremlin.process
@@ -141,17 +141,10 @@ export const spotIsPending = (
   || spot.contents.some((id) => isPending(contents.get(id)!))
 )
 
-export async function rootOf(
+/** `address`’s root Spot, made if there’s none. */
+export const rootOf = (
   { source, address }: { source: GraphTraversalSource, address: string },
-) {
-  const { value } = await (
-    source.V().has('User', 'address', address)
-    .out('WRITES').hasLabel('Spot').id()
-    .next()
-  )
-  if(value == null) throw new Error(`No root Spot for ${address}.`)
-  return value as Id
-}
+) => rootFor({ source, address })
 
 // Ids per request: enough to keep the traversal count low, & few
 // enough to stay well under the server’s 64 KiB request limit.
