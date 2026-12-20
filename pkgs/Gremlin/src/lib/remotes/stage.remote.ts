@@ -3,25 +3,24 @@ import { command } from '$app/server'
 import { rethrow } from '#lib/server/errors.js'
 import { inTransaction, ownAddress } from '#lib/server/janusgraph.js'
 import { stageSpots } from '#lib/server/staging.js'
-import { pending } from './pending.remote'
 
-const StageSchema = v.union([
-  v.object({
-    ids: v.pipe(v.array(v.union([v.number(), v.string()])), v.minLength(1)),
-    staged: v.boolean(),
-  }),
-  v.object({ all: v.literal(true) }),
-])
+const Ids = v.array(v.union([v.number(), v.string()]))
+const StageSchema = v.pipe(
+  v.object({ stage: Ids, unstage: Ids }),
+  v.check(({ stage, unstage }) => stage.length + unstage.length > 0, 'Nothing to stage or unstage.'),
+)
 
-/** Stages or unstages Spots for publishing, or stages them all. */
+/**
+ * Stages some Spots for publishing & unstages others, all or none.
+ * It leaves `pending()` alone: the publish dialog applies the change to
+ * its own copy, so the tree isn’t walked a second time for every click.
+ */
 export const stage = command(StageSchema, async (input) => {
   try {
     const address = (await ownAddress({ throw: true }))!
-    const result = await inTransaction((source) => (
+    return await inTransaction((source) => (
       stageSpots({ source, address, ...input })
     ))
-    void pending().refresh()
-    return result
   } catch(err) {
     rethrow('Stage', err)
   }

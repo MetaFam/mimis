@@ -12,10 +12,9 @@ import { createSessionToken } from '#lib/server/auth.js'
 import { listEntries } from '#lib/server/fsEntries.js'
 import { commit, prepare } from '#lib/server/publish.js'
 import { rebuild } from '#lib/server/rebuild.js'
-import { stageSpots } from '#lib/server/staging.js'
 import {
   attach, memoryBlocks, publishTree, seedTree, seedUser, signUpdate, snapshot,
-  testAccount, transaction, type Id,
+  testAccount, transaction, type Id, stageAll,
 } from '#lib/server/testing.js'
 import { cidFor } from '#lib/updates.js'
 import { CID } from 'multiformats/cid'
@@ -103,7 +102,7 @@ const signIn = async (as: string | null) => {
 }
 const publishAll = async () => {
   const { source, blocks } = current
-  await stageSpots({ source, address, all: true })
+  await stageAll({ source, address })
   const ready = await prepare({ source, blocks, address, now })
   if(ready.nothing) throw new Error('Nothing was prepared.')
   const { typedData, plan } = ready

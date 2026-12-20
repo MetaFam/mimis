@@ -12,11 +12,12 @@ import {
   cidFor, encodeContent, encodeSpot, encodeUpdate, MAX_BLOCK, typedDataFor, type Holding, type Signed,
 } from '#lib/updates.js'
 import type { Blocks } from '#lib/server/blocks.js'
-import { entriesOf, treeOf, type Fields } from '#lib/server/changes.js'
+import { entriesOf, pendingSpots, treeOf, type Fields } from '#lib/server/changes.js'
 import { hold } from '#lib/server/edits.js'
 import { recordUpdate } from '#lib/server/received.js'
 import { byKey, type Content, type Tree as Snapshot } from '#lib/server/rebuild.js'
 import { edgeAt, edgeId, g, ownersOf, usersRoot, writeAll } from '#lib/server/janusgraph.js'
+import { stageSpots } from '#lib/server/staging.js'
 
 const { statics: __, merge: Merge } = gremlin.process
 type GraphTraversalSource = (
@@ -34,6 +35,14 @@ const BATCH = 250
  * A transaction to seed & search in, & a rollback to undo it all, or,
  * for the one test that has to, a commit.
  */
+/** Stages every pending Spot in `address`’s tree. */
+export async function stageAll(
+  { source, address }: { source: GraphTraversalSource, address: string },
+) {
+  const ids = (await pendingSpots({ source, address })).map(({ id }) => id)
+  return stageSpots({ source, address, stage: ids, unstage: [] })
+}
+
 export function transaction() {
   const { hostname } = new URL(settings.janusGraphURL)
   if(!['localhost', '127.0.0.1', '::1'].includes(hostname)) {

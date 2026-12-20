@@ -11,13 +11,15 @@ import {
 
 type Source = ReturnType<typeof transaction>['source']
 
-const { current, inTransaction } = vi.hoisted(() => {
+const { current, inTransaction, refreshed } = vi.hoisted(() => {
   const current = {
     source: undefined as unknown as Source,
     request: new Request('http://localhost/'),
   }
   return {
     current,
+    /** Any query’s `refresh()`. */
+    refreshed: vi.fn(),
     // In the test’s own transaction, so the rollback undoes it.
     inTransaction: vi.fn(async (work: (source: Source) => Promise<unknown>) => (
       work(current.source)
@@ -42,7 +44,7 @@ vi.mock('$app/server', async (importOriginal) => {
       )
     ),
     query: (run: () => unknown) => (
-      Object.assign(() => ({ refresh: vi.fn(), then: () => run() }), { __: { type: 'query' } })
+      Object.assign(() => ({ refresh: refreshed, then: () => run() }), { __: { type: 'query' } })
     ),
   }
 })
@@ -92,30 +94,51 @@ afterEach(async () => {
   await rollback()
 })
 
-describe('stage (016 FR-006)', () => {
+describe('stage (016 FR-006, 020 R5)', () => {
   it('stages many Spots in one transaction', async () => {
     const [a, s] = [ids.get('a')!, ids.get('a/s')!]
-    expect(await stage({ ids: [a, s], staged: true })).toEqual({ staged: 2 })
+    expect(await stage({ stage: [a, s], unstage: [] })).toEqual({ staged: 2 })
     expect(inTransaction).toHaveBeenCalledOnce()
     expect(await staged()).toEqual([a, s].sort())
   })
 
-  it('stages everything in one transaction', async () => {
-    expect(await stage({ all: true })).toEqual({ staged: 4 })
+  it('stages some & unstages others in one transaction', async () => {
+    const [a, s, b] = [ids.get('a')!, ids.get('a/s')!, ids.get('b')!]
+    await stage({ stage: [a, s], unstage: [] })
+    inTransaction.mockClear()
+    expect(await stage({ stage: [b], unstage: [a] })).toEqual({ staged: 2 })
     expect(inTransaction).toHaveBeenCalledOnce()
+    expect(await staged()).toEqual([s, b].sort())
   })
 
   it('passes a refusal through as it is, staging none', async () => {
     const { root: theirs } = await seedUser(source, { address: newAddress() })
-    await expect(stage({ ids: [ids.get('a')!, theirs], staged: true }))
+    await expect(stage({ stage: [ids.get('a')!, theirs], unstage: [] }))
     .rejects.toMatchObject({ status: 403 })
     expect(await staged()).toEqual([])
   })
 
-  it('refuses an empty list with a 400, opening no transaction', async () => {
-    await expect(stage({ ids: [], staged: true }))
-    .rejects.toMatchObject({ status: 400 })
+  it.each([
+    ['both lists empty', { stage: [], unstage: [] }],
+    ['no `unstage`', { stage: [1] }],
+    ['no `stage`', { unstage: [1] }],
+    ['the old `ids` shape', { ids: [1], staged: true }],
+    ['the old `all`', { all: true }],
+  ])('refuses %s with a 400, opening no transaction', async (_, input) => {
+    await expect(stage(input as never)).rejects.toMatchObject({ status: 400 })
     expect(inTransaction).not.toHaveBeenCalled()
+  })
+
+  it('refuses an id in both lists with a 400, staging none', async () => {
+    const a = ids.get('a')!
+    await expect(stage({ stage: [a], unstage: [a] })).rejects.toMatchObject({ status: 400 })
+    expect(await staged()).toEqual([])
+  })
+
+  it('refreshes no query, as the dialog keeps its own copy (020 R1)', async () => {
+    refreshed.mockClear()
+    await stage({ stage: [ids.get('a')!], unstage: [] })
+    expect(refreshed).not.toHaveBeenCalled()
   })
 })
 
@@ -131,14 +154,15 @@ describe('stage for a new user (018 FR-003)', () => {
     current.request = new Request('http://localhost/', {
       headers: { authorization: `Bearer ${token}` },
     })
-    await expect(stage({ all: true })).resolves.toBeDefined()
+    // A 403 for someone else’s Spot means it got past making the root.
+    await expect(stage({ stage: [], unstage: [ids.get('a')!] })).rejects.toMatchObject({ status: 403 })
     expect(await roots(fresh)).toBe(1)
   })
 
   it('refuses no session with a 401, making no one', async () => {
     current.request = new Request('http://localhost/')
     const before = await users()
-    await expect(stage({ all: true })).rejects.toMatchObject({ status: 401 })
+    await expect(stage({ stage: [], unstage: [ids.get('a')!] })).rejects.toMatchObject({ status: 401 })
     expect(await users()).toBe(before)
   })
 })

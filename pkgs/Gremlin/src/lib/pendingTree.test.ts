@@ -67,6 +67,19 @@ describe('nest (FR-001)', () => {
     expect(rows[0].pending).toBe(1)
   })
 
+  it('nests staged & unstaged Spots together, counting both (020 FR-001, FR-004)', () => {
+    const rows = nest([
+      spot(['a'], { staged: true }),
+      spot(['a', 'b']),
+      spot(['c'], { staged: true }),
+      spot(['c', 'd']),
+      spot(['c', '𝔈 ü'], { staged: true }),
+    ])
+    expect(shape(rows)).toEqual([['a', ['b']], ['c', ['d', '𝔈 ü']]])
+    expect(rows.map(({ name, pending }) => [name, pending])).toEqual([['a', 1], ['c', 2]])
+    expect(rows[1].children.map(({ spot }) => spot?.staged)).toEqual([false, true])
+  })
+
   it('nests nothing into nothing', () => {
     expect(nest([])).toEqual([])
   })

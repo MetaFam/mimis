@@ -17,7 +17,7 @@ import { renameSpot } from '#lib/server/renames.js'
 import { stageSpots } from '#lib/server/staging.js'
 import {
   attach, memoryBlocks, mount, reachable, seedTree, seedUser, seedWide, signUpdate,
-  snapshot, testAccount, transaction, type Id,
+  snapshot, testAccount, transaction, type Id, stageAll,
 } from '#lib/server/testing.js'
 
 const { statics: __ } = gremlin.process
@@ -75,8 +75,8 @@ describe('rebuild (SC-007)', () => {
     const blocks = memoryBlocks()
     let head: CID
     const publish = async (...staged: Array<Id>) => {
-      if(staged.length === 0) await stageSpots({ source, address, all: true })
-      else await stageSpots({ source, address, ids: staged, staged: true })
+      if(staged.length === 0) await stageAll({ source, address })
+      else await stageSpots({ source, address, stage: staged, unstage: [] })
       const ready = await prepare({ source, blocks, address, now })
       if(ready.nothing) throw new Error('Nothing was prepared.')
       const signature = await signUpdate(account, {
@@ -146,7 +146,7 @@ describe('rebuild (SC-007)', () => {
     const blocks = memoryBlocks()
     let head: CID
     const publish = async () => {
-      await stageSpots({ source, address, all: true })
+      await stageAll({ source, address })
       const ready = await prepare({ source, blocks, address, now })
       if(ready.nothing) throw new Error('Nothing was prepared.')
       const signature = await signUpdate(account, {
@@ -310,7 +310,7 @@ describe('rebuilding renames (FR-021)', () => {
     const blocks = memoryBlocks()
     let head: CID
     const publish = async () => {
-      await stageSpots({ source, address, all: true })
+      await stageAll({ source, address })
       const ready = await prepare({ source, blocks, address, now })
       if(ready.nothing) throw new Error('Nothing was prepared.')
       const signature = await signUpdate(account, {
@@ -361,8 +361,8 @@ describe('resolving proxies (FR-009, FR-015)', () => {
   }
   // Every user publishes to one store, as they would to IPFS.
   const publishAs = async ({ account, address }: User, ...staged: Array<Id>) => {
-    if(staged.length === 0) await stageSpots({ source, address, all: true })
-    else await stageSpots({ source, address, ids: staged, staged: true })
+    if(staged.length === 0) await stageAll({ source, address })
+    else await stageSpots({ source, address, stage: staged, unstage: [] })
     const ready = await prepare({ source, blocks, address, now })
     if(ready.nothing) throw new Error('Nothing was prepared.')
     const signature = await signUpdate(account, {
@@ -548,7 +548,7 @@ describe('resolving proxies (FR-009, FR-015)', () => {
 describe('publishedReader (R5)', () => {
   let blocks: Blocks
   const publish = async () => {
-    await stageSpots({ source, address, all: true })
+    await stageAll({ source, address })
     const ready = await prepare({ source, blocks, address, now })
     if(ready.nothing) throw new Error('Nothing was prepared.')
     const signature = await signUpdate(account, {

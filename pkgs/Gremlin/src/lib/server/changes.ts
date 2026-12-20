@@ -1,10 +1,12 @@
 import gremlin from 'gremlin'
 import { error } from '@sveltejs/kit'
-import { compareBytes } from '#lib/mst.js'
+import { comparePaths } from '#lib/names.js'
 import type { Kind } from '#lib/server/edits.js'
 import {
   edgeId, ownersOf, rootFor, type GraphTraversalSource, type Id,
 } from '#lib/server/janusgraph.js'
+
+export { comparePaths }
 
 const { statics: __ } = gremlin.process
 
@@ -440,14 +442,6 @@ export async function entriesOf(
   return { spots, contents }
 }
 
-const utf8 = new TextEncoder()
-export const comparePaths = (a: Array<string>, b: Array<string>) => {
-  for(let i = 0; i < Math.min(a.length, b.length); i++) {
-    const order = compareBytes(utf8.encode(a[i]), utf8.encode(b[i]))
-    if(order !== 0) return order
-  }
-  return a.length - b.length
-}
 
 /** Every Spot in `address`’s tree by `CONTAINS`, & its entries. */
 export async function treeOf(

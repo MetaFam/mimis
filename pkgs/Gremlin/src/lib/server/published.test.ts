@@ -16,7 +16,7 @@ import {
 import { stageSpots } from '#lib/server/staging.js'
 import {
   memoryBlocks, mount, mountLink, seedTree, seedUser, signUpdate, testAccount,
-  transaction, type Id,
+  transaction, type Id, stageAll,
 } from '#lib/server/testing.js'
 
 type Source = ReturnType<typeof transaction>['source']
@@ -43,8 +43,8 @@ const user = async (): Promise<User> => {
   return { account, address, ...await seedUser(source, { address }) }
 }
 const publishAs = async ({ account, address }: User, ...staged: Array<Id>) => {
-  if(staged.length === 0) await stageSpots({ source, address, all: true })
-  else await stageSpots({ source, address, ids: staged, staged: true })
+  if(staged.length === 0) await stageAll({ source, address })
+  else await stageSpots({ source, address, stage: staged, unstage: [] })
   const at = tick()
   const ready = await prepare({ source, blocks, address, now: at })
   if(ready.nothing) throw new Error('Nothing was prepared.')

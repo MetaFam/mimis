@@ -12,22 +12,24 @@ const flag = (id: Id, staged: boolean) => (
 )
 
 /**
- * Stages or unstages Spots by id, or stages every pending Spot. How
- * many pending Spots are staged after.
+ * Stages the Spots in `stage` & unstages those in `unstage`, all or
+ * none. How many pending Spots are staged after.
  */
 export async function stageSpots(
-  args: { source: GraphTraversalSource, address: string } & (
-    | { ids: Array<Id>, staged: boolean }
-    | { all: true }
-  ),
+  { source, address, stage, unstage }: {
+    source: GraphTraversalSource
+    address: string
+    stage: Array<Id>
+    unstage: Array<Id>
+  },
 ) {
-  const { source, address } = args
+  const both = stage.find((id) => unstage.includes(id))
+  if(both != null) throw error(400, `Spot #${both} can’t be both staged & unstaged.`)
   const pending = await pendingSpots({ source, address })
   const isPending = new Set(pending.map(({ id }) => id))
   const now = new Set(pending.filter(({ staged }) => staged).map(({ id }) => id))
-  const [ids, staged] = 'all' in args ? [[...isPending], true] : [args.ids, args.staged]
 
-  if(!('all' in args)) {
+  for(const [ids, staged] of [[stage, true], [unstage, false]] as const) {
     for(const id of ids) {
       // Pending Spots come from `address`’s own tree, so they’re theirs.
       if(isPending.has(id)) continue
@@ -35,11 +37,12 @@ export async function stageSpots(
       if(staged) throw error(400, `Spot #${id} has nothing to publish.`)
     }
   }
-  await writeAll(source, ids.map((id) => flag(id, staged)))
-  for(const id of ids) {
-    if(staged) now.add(id)
-    else now.delete(id)
-  }
+  await writeAll(source, [
+    ...stage.map((id) => flag(id, true)),
+    ...unstage.map((id) => flag(id, false)),
+  ])
+  for(const id of stage) now.add(id)
+  for(const id of unstage) now.delete(id)
   return { staged: now.size }
 }
 

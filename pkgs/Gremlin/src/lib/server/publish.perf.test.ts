@@ -4,10 +4,9 @@ import { CID } from 'multiformats/cid'
 import settings from '#lib/settings.svelte.js'
 import { kuboBlocks } from '#lib/server/blocks.js'
 import { commit, prepare } from '#lib/server/publish.js'
-import { stageSpots } from '#lib/server/staging.js'
 import {
   attach, memoryBlocks, seedUser, seedWide, signUpdate, testAccount,
-  transaction, type Id,
+  transaction, type Id, stageAll,
 } from '#lib/server/testing.js'
 
 type Source = ReturnType<typeof transaction>['source']
@@ -40,7 +39,7 @@ describe('publishing 1,000 items (SC-002)', () => {
       const cid = await blocks.put(dagCBOR.encode({ i, at: Date.now() }))
       await attach(source, { to, type: 'text/plain', cid: cid.toString() })
     }
-    await stageSpots({ source, address, all: true })
+    await stageAll({ source, address })
 
     const started = performance.now()
     const ready = await prepare({ source, blocks, address, now })

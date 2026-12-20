@@ -92,12 +92,12 @@ const typeInto = (input: HTMLInputElement, value: string) => {
   input.value = value
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
-const labeled = (dialog: HTMLDialogElement, label: string) => (
-  own<HTMLButtonElement>(dialog, 'menu button').find(({ textContent }) => textContent?.trim() === label)!
+const labeled = (dialog: HTMLDialogElement, label: string, bar = 'menu') => (
+  own<HTMLButtonElement>(dialog, `${bar} button`).find(({ textContent }) => textContent?.trim() === label)!
 )
-const pair = (dialog: HTMLDialogElement, [act, dis]: [string, string]) => {
-  const action = labeled(dialog, act)
-  const dismiss = labeled(dialog, dis)
+const pair = (dialog: HTMLDialogElement, [act, dis]: [string, string], bar?: string) => {
+  const action = labeled(dialog, act, bar)
+  const dismiss = labeled(dialog, dis, bar)
   expect(action).toBeDefined()
   expect(dismiss).toBeDefined()
   return { action, dismiss, menu: action.closest('menu')! }
@@ -148,6 +148,8 @@ type Case = {
   name: string
   /** The action’s & the dismiss button’s labels. */
   labels: [string, string]
+  /** Which of its menus holds them, where it has more than one. */
+  bar?: string
   /** Renders & shows it, resolving once it’s open with its buttons. */
   open: () => Promise<HTMLDialogElement>
   /** True if what dismissing should skip happened anyway. */
@@ -266,12 +268,14 @@ const dialogs: Array<Case> = [
   },
   {
     name: 'Publish',
-    labels: ['Publish', 'Close'],
+    labels: ['Publish', 'Cancel'],
+    // The same buttons head the list too; the form’s are the ones laid out by the rules.
+    bar: 'form menu',
     open: async () => {
       await render(PublishDialog, { props: { me: ME } })
       const dialog = byId('publish')()!
       dialog.showModal()
-      await vi.waitFor(() => expect(own(dialog, 'button.add')).toHaveLength(1))
+      await vi.waitFor(() => expect(own(dialog, 'button.add')).toHaveLength(2))
       return dialog
     },
     applied: () => (
@@ -337,21 +341,21 @@ describe.each(dialogs)('opening: $name', ({ open, focused }) => {
   })
 })
 
-describe.each(dialogs)('layout: $name', ({ open, labels }) => {
+describe.each(dialogs)('layout: $name', ({ open, labels, bar }) => {
   it('holds the action, then the dismiss button, in its markup (S4)', async () => {
-    const { action, dismiss } = pair(await open(), labels)
+    const { action, dismiss } = pair(await open(), labels, bar)
     expect(action.compareDocumentPosition(dismiss) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('shows the dismiss button, then the action, flush right on one row (L3, L4)', async () => {
-    const { action, dismiss, menu } = pair(await open(), labels)
+    const { action, dismiss, menu } = pair(await open(), labels, bar)
     expect(rect(dismiss).right).toBeLessThanOrEqual(rect(action).left)
     expect(rect(dismiss).top).toBe(rect(action).top)
     expect(Math.abs(inner(menu) - rect(action).right)).toBeLessThanOrEqual(1)
   })
 
   it('puts nothing of its form below the menu (L6)', async () => {
-    const { menu } = pair(await open(), labels)
+    const { menu } = pair(await open(), labels, bar)
     const below = [...menu.closest('form')!.querySelectorAll('*')].filter((el) => (
       !menu.contains(el) && rect(el).height > 0 && rect(el).top >= rect(menu).bottom
     ))
@@ -360,9 +364,9 @@ describe.each(dialogs)('layout: $name', ({ open, labels }) => {
 
   it('wraps right-aligned when narrow (L5)', async () => {
     await page.viewport(280, 600)
-    const { menu } = pair(await open(), labels)
+    const { menu } = pair(await open(), labels, bar)
     const rows = Map.groupBy(
-      [...menu.querySelectorAll(':scope > button')].filter((el) => rect(el).width > 0),
+      [...menu.querySelectorAll('button')].filter((el) => rect(el).width > 0),
       (el) => Math.round(rect(el).top),
     )
     for(const row of rows.values()) {
@@ -372,10 +376,10 @@ describe.each(dialogs)('layout: $name', ({ open, labels }) => {
   })
 })
 
-describe.each(dialogs)('color: $name', ({ open, labels, disable }) => {
+describe.each(dialogs)('color: $name', ({ open, labels, bar, disable }) => {
   it.each(['light', 'dark'])('is green to act & red to dismiss in %s (C1, C2)', async (value) => {
     scheme(value)
-    const { action, dismiss } = pair(await open(), labels)
+    const { action, dismiss } = pair(await open(), labels, bar)
     expect(reference('add')).not.toBe(reference('cancel'))
     expect(getComputedStyle(action).backgroundColor).toBe(reference('add'))
     expect(getComputedStyle(dismiss).backgroundColor).toBe(reference('cancel'))
@@ -384,7 +388,7 @@ describe.each(dialogs)('color: $name', ({ open, labels, disable }) => {
   it.skipIf(!disable)('stays green, dimmed, when it can’t act (C3)', async () => {
     const dialog = await open()
     disable!(dialog)
-    const { action } = pair(dialog, labels)
+    const { action } = pair(dialog, labels, bar)
     await vi.waitFor(() => expect(action.disabled).toBe(true))
     expect(getComputedStyle(action).backgroundColor).toBe(reference('add'))
     expect(Number(getComputedStyle(action).opacity)).toBeLessThan(1)

@@ -28,10 +28,25 @@ describe('staging a subtree of 1,000 Spots (016 SC-002)', () => {
 
     for(const staged of [true, false]) {
       const start = performance.now()
-      const result = await stageSpots({ source, address, ids, staged })
+      const result = await stageSpots({ source, address, ...(staged ? { stage: ids, unstage: [] } : { stage: [], unstage: ids }) })
       const took = performance.now() - start
       expect(result).toEqual({ staged: staged ? ids.length : 0 })
       expect(took).toBeLessThan(2000)
+    }
+  })
+})
+
+describe('staging one Spot among 1,000 pending (020 SC-002)', () => {
+  it('stages & unstages it in under 1 s each', { timeout: 120_000 }, async () => {
+    const address = testAccount().address.toLowerCase()
+    const { root } = await seedUser(source, { address })
+    await seedWide(source, { under: root, names: Array.from({ length: 1000 }, (_, i) => `spot ${i}`) })
+    const [, one] = (await pendingSpots({ source, address })).map(({ id }) => id)
+
+    for(const change of [{ stage: [one], unstage: [] }, { stage: [], unstage: [one] }]) {
+      const start = performance.now()
+      await stageSpots({ source, address, ...change })
+      expect(performance.now() - start).toBeLessThan(1000)
     }
   })
 })

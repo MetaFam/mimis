@@ -18,7 +18,7 @@ import {
 import { stageSpots } from '#lib/server/staging.js'
 import {
   attach, link, addSpot, markPublished, memoryBlocks, mount, reachable, seedTree,
-  seedUser, seedWide, signUpdate, snapshot, testAccount, transaction, type Id,
+  seedUser, seedWide, signUpdate, snapshot, testAccount, transaction, type Id, stageAll as stageEverything,
 } from '#lib/server/testing.js'
 
 const { statics: __ } = gremlin.process
@@ -49,8 +49,8 @@ afterEach(async () => {
   await rollback()
 })
 
-const stageAll = () => stageSpots({ source, address, all: true })
-const stage = (...ids: Array<Id>) => stageSpots({ source, address, ids, staged: true })
+const stageAll = () => stageEverything({ source, address })
+const stage = (...ids: Array<Id>) => stageSpots({ source, address, stage: ids, unstage: [] })
 const sign = (
   { typedData }: Extract<Prepared, { nothing: false }>,
   by = account,
@@ -539,7 +539,7 @@ describe('partial', () => {
 
   it('publishes only what is still staged (US2-4)', async () => {
     await stage(ids.get('one')!, ids.get('two')!)
-    await stageSpots({ source, address, ids: [ids.get('one')!], staged: false })
+    await stageSpots({ source, address, stage: [], unstage: [ids.get('one')!] })
     const blocks = memoryBlocks()
     const { update } = await publish({ blocks })
     expect((await mstEntries(update.spots, blocks)).map(([key]) => key))

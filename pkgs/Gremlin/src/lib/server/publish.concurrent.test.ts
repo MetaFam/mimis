@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { commitInTransaction, prepare, type Prepared } from '#lib/server/publish.js'
-import { stageSpots } from '#lib/server/staging.js'
 import { g } from '#lib/server/janusgraph.js'
 import {
   dropUser, memoryBlocks, seedTree, seedUser, signUpdate, testAccount,
-  transaction, type Id,
+  transaction, type Id, stageAll,
 } from '#lib/server/testing.js'
 
 // The one test that commits (plan.md, Complexity Tracking): a lock
@@ -37,7 +36,7 @@ beforeEach(async () => {
   ;({ user, device } = await committed(async (source) => {
     const seeded = await seedUser(source, { address })
     await seedTree(source, { root: seeded.root, tree: { a: {} } })
-    await stageSpots({ source, address, all: true })
+    await stageAll({ source, address })
     return seeded
   }))
 })

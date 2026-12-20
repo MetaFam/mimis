@@ -1,15 +1,17 @@
 <script lang="ts">
   import { isHttpError } from '@sveltejs/kit'
+  import { SvelteMap } from 'svelte/reactivity'
   import { CID } from 'multiformats/cid'
   import { getConnection, signTypedData } from '@wagmi/core'
   import FoldingList from './FoldingList.svelte'
   import { toHTTP } from '#lib'
+  import { comparePaths } from '#lib/names.js'
   import { below, FOLD_OVER, nest, type Row } from '#lib/pendingTree.js'
   import { getWagmiAdapter } from '#lib/appkit.js'
   import { getIPFS } from '#lib/ipfs.js'
   import { mirror } from '#lib/mirror.js'
   import settings from '#lib/settings.svelte.js'
-  import { pending } from '#lib/remotes/pending.remote.js'
+  import { pending, type PendingSpot } from '#lib/remotes/pending.remote.js'
   import { stage } from '#lib/remotes/stage.remote.js'
   import { preparePublish } from '#lib/remotes/preparePublish.remote.js'
   import { commitPublish } from '#lib/remotes/commitPublish.remote.js'
@@ -17,28 +19,42 @@
 
   let { me = null }: { me?: string | null } = $props()
 
+  type Id = PendingSpot['id']
   type Included = Array<{ path: Array<string>, reason: string }>
   type Status =
     | { kind: 'idle' }
     | { kind: 'message', text: string }
     | { kind: 'waiting', included: Included }
-    | { kind: 'published', cid: string, sequence: number, comment: string }
 
-  let lists = $state<ReturnType<typeof pending>>()
+  let dialog = $state<HTMLDialogElement>()
+  /** Shows the last Update published, in place of the list. */
+  let published = $state<HTMLDialogElement>()
+  let receipt = $state<{ cid: string, sequence: number, comment: string }>()
+  /** Every pending Spot, staged or not, in path order. */
+  let spots = $state.raw<Array<PendingSpot>>()
+  let failed = $state<string>()
+  /** Each Spot’s `staged` when `spots` was last read: what Cancel puts back. */
+  let start = new Map<Id, boolean>()
+  /** Spots with changes waiting to be saved, by how many. */
+  const saving = new SvelteMap<Id, number>()
+  let queue = Promise.resolve()
   let wallet = $state<string | null>(null)
   let comment = $state('')
   let busy = $state(false)
   let status = $state<Status>({ kind: 'idle' })
-  /** Rows the user folded or unfolded, by section & path. */
+  /** Rows the user folded or unfolded, by path. */
   let folds = $state<Record<string, boolean>>({})
-  const keyOf = (section: string, { path }: Row) => JSON.stringify([section, path])
-  const folded = (section: string) => (row: Row) => (
-    folds[keyOf(section, row)] ?? row.pending > FOLD_OVER
-  )
-  const toggle = (section: string) => (row: Row) => {
-    folds[keyOf(section, row)] = !folded(section)(row)
+  const keyOf = ({ path }: Row) => JSON.stringify(path)
+  const folded = (row: Row) => folds[keyOf(row)] ?? row.pending > FOLD_OVER
+  const toggle = (row: Row) => {
+    folds[keyOf(row)] = !folded(row)
   }
   const ready = $derived(!!me && !!wallet)
+  const rows = $derived(spots ? nest(spots) : [])
+  const staged = $derived(spots?.filter(({ staged }) => staged) ?? [])
+  const unstaged = $derived(spots?.filter(({ staged }) => !staged) ?? [])
+  const settled = $derived(!busy && saving.size === 0)
+  const canPublish = $derived(ready && settled && staged.length > 0)
 
   const config = () => getWagmiAdapter().wagmiConfig
   const label = (path: Array<string>) => (
@@ -54,21 +70,88 @@
 
   function load() {
     folds = {}
+    spots = undefined
+    failed = undefined
     wallet = getConnection(config()).address ?? null
     if(!me || !wallet) return
     // `pending()` answers from the cache, as it stood when the dialog
     // last opened, & the tree may have changed since.
     const fresh = pending()
     void fresh.refresh()
-    lists = fresh
+    void list(fresh)
   }
 
-  async function restage(change: Parameters<typeof stage>[0]) {
+  async function list(query: ReturnType<typeof pending>) {
     try {
-      await stage(change)
-      lists = pending()
+      const { staged, unstaged } = await query
+      spots = [...staged, ...unstaged].sort((a, b) => comparePaths(a.path, b.path))
+      start = new Map(spots.map(({ id, staged }) => [id, staged]))
     } catch(err) {
-      status = say(messageOf(err))
+      failed = messageOf(err)
+    }
+  }
+
+  /**
+   * Shows `toStage` & `toUnstage` saving at once, then saves whichever
+   * of them still need it once the changes asked for before are done.
+   * Whether it saved.
+   */
+  function change(toStage: Array<PendingSpot>, toUnstage: Array<PendingSpot>) {
+    const asked = new Map<Id, boolean>([
+      ...toStage.map(({ id }) => [id, true] as const),
+      ...toUnstage.map(({ id }) => [id, false] as const),
+    ])
+    for(const id of asked.keys()) saving.set(id, (saving.get(id) ?? 0) + 1)
+    // One at a time: `stage` transactions running at once contend for
+    // JanusGraph’s locks.
+    const step = queue.then(async () => {
+      const needed = new Map(spots!.flatMap(({ id, staged }) => (
+        asked.has(id) && asked.get(id) !== staged ? [[id, !staged] as const] : []
+      )))
+      const ids = (to: boolean) => [...needed].filter(([, wanted]) => wanted === to).map(([id]) => id)
+      try {
+        if(needed.size > 0) {
+          await stage({ stage: ids(true), unstage: ids(false) })
+          spots = spots!.map((spot) => (
+            needed.has(spot.id) ? { ...spot, staged: needed.get(spot.id)! } : spot
+          ))
+        }
+        return true
+      } catch(err) {
+        status = say(messageOf(err))
+        return false
+      } finally {
+        for(const id of asked.keys()) {
+          const left = saving.get(id)! - 1
+          if(left === 0) saving.delete(id)
+          else saving.set(id, left)
+        }
+      }
+    })
+    queue = step.then(() => {})
+    return step
+  }
+
+  function onstage(spot: PendingSpot, cascade: boolean) {
+    const to = !spot.staged
+    const covered = [spot, ...(cascade ? below(spots!, spot.path) : [])].filter((each) => (
+      each.staged !== to || saving.has(each.id)
+    ))
+    void (to ? change(covered, []) : change([], covered))
+  }
+
+  async function cancel() {
+    busy = true
+    try {
+      await queue
+      const back = spots?.filter(({ id, staged }) => start.has(id) && start.get(id) !== staged) ?? []
+      const undone = back.length === 0 || await change(
+        back.filter(({ staged }) => !staged),
+        back.filter(({ staged }) => staged),
+      )
+      if(undone) dialog!.close()
+    } finally {
+      busy = false
     }
   }
 
@@ -106,98 +189,57 @@
       const { cid, sequence, device } = (
         await commitPublish({ plan: prepared.plan, signature })
       )
-      status = { kind: 'published', cid, sequence, comment }
+      receipt = { cid, sequence, comment }
+      comment = ''
+      status = { kind: 'idle' }
+      dialog!.close()
+      published!.showModal()
       if(settings.useKubo) {
         void mirror({
           ipfs: getIPFS(), cid: CID.parse(cid), author: typedData.message.author, device, sequence,
         })
       }
-      lists = pending()
     } catch(err) {
       status = say(messageOf(err))
     } finally {
       busy = false
     }
   }
-
-  const titleCase = (s: string): string => (
-    s.toLowerCase()
-    .replace(/[_-]+/, ' ')
-    .replace(/\b\p{L}/gu, c => c.toUpperCase())
-  )
 </script>
 
 <dialog
   id="publish"
+  bind:this={dialog}
   ontoggle={(evt) => {
     if((evt as ToggleEvent).newState === 'open') load()
   }}
 >
   <h2>Publish</h2>
-  {#if ready && lists}
-    {#await lists}
+  {#if ready}
+    {#if failed}
+      <p>{failed}</p>
+    {:else if !spots}
       <img src={spinner} alt="Loading…"/>
-    {:then { staged, unstaged }}
-      {#each Object.entries({ staged, unstaged }) as [id, spots] (id)}
-        {@const name = titleCase(id)}
-        <section aria-label={name}>
-          <h3>{name}</h3>
-          {#if id === 'unstaged'}
-            <label id="mass-select">
-              <input
-                type="checkbox"
-                checked={false}
-                id="check-all"
-                class:betwixt={staged.length > 0 && unstaged.length > 0}
-                onchange={() => {
-                  const list = staged.length === 0 ? unstaged : staged
-                  const ids = list.map(({ id }) => id)
-                  restage({ ids, staged: staged.length === 0})
-                }}
-              />
-              {#if staged.length === 0}
-                <span>↑↑↑ Stage Everything ↑↑↑</span>
-              {:else}
-                <span>↓↓↓ Unstage Everything ↓↓↓</span>
-              {/if}
-            </label>
-          {/if}
-          <FoldingList
-            rows={nest(spots)}
-            section={id}
-            folded={folded(id)}
-            ontoggle={toggle(id)}
-            onstage={(spot, cascade) => restage({
-              ids: [
-                spot,
-                ...(cascade ? below([...staged, ...unstaged], spot.path) : []),
-              ].map(({ id }) => id),
-              staged: !spot.staged,
-            })}
-          />
-        </section>
-      {/each}
-      <form onsubmit={(evt) => { evt.preventDefault(); publish() }}>
+    {:else}
+      {@render actions('top')}
+      <FoldingList
+        {rows}
+        {folded}
+        ontoggle={toggle}
+        {onstage}
+        saving={({ id }) => saving.has(id)}
+      />
+      <form onsubmit={(evt) => {
+        evt.preventDefault()
+        if(canPublish) void publish()
+      }}>
         <label>
           Comment (optional, unsigned)
           <input name="comment" bind:value={comment}/>
         </label>
-        <menu>
-          <button
-            disabled={!ready || busy || staged.length === 0}
-            class="add"
-          >Publish</button>
-          <button
-            type="button"
-            command="close"
-            commandfor="publish"
-            class="cancel"
-          >Close</button>
-        </menu>
+        {@render actions('bottom')}
       </form>
-    {:catch err}
-      <p>{messageOf(err)}</p>
-    {/await}
+    {/if}
   {/if}
   <output aria-live="polite">
     {#if !ready}
@@ -214,54 +256,66 @@
         </ul>
       {/if}
       <p>Waiting for your wallet…</p>
-    {:else if status.kind === 'published'}
-      <p>
-        Published Update {status.sequence}:
-        <a
-          href={toHTTP({ cid: status.cid })}
-          rel="external"
-          target="_blank"
-        >{status.cid}</a>
-      </p>
-      {#if status.comment}
-        <p>Comment: {status.comment} (yours, unsigned)</p>
-      {/if}
     {/if}
   </output>
   <button type="button" class="close" aria-label="Close dialog" command="close" commandfor="publish">✘</button>
 </dialog>
 
+<dialog id="published" bind:this={published}>
+  {#if receipt}
+    <h2>Published Update {receipt.sequence}</h2>
+    {#if receipt.comment}
+      <blockquote>{receipt.comment}</blockquote>
+    {/if}
+    <p>
+      <a
+        href={toHTTP({ cid: receipt.cid })}
+        rel="external"
+        target="_blank"
+      >{receipt.cid}</a>
+    </p>
+  {/if}
+  <button type="button" class="close" aria-label="Close dialog" command="close" commandfor="published">✘</button>
+</dialog>
+
+<!--
+  In the markup, the action first & the dismiss button last, as in every
+  dialog; the grid places them: Cancel · Select All · Unselect All ·
+  Publish on one row, or two rows where that won’t fit.
+-->
+{#snippet actions(at: 'top' | 'bottom')}
+  <div class="bar">
+    <menu class="actions {at}">
+      <button type="button" class="add" disabled={!canPublish} onclick={publish}>Publish</button>
+      <button
+        type="button"
+        class="unselect"
+        disabled={!settled || staged.length === 0}
+        onclick={() => change([], staged)}
+      >Unselect All</button>
+      <button
+        type="button"
+        class="select"
+        disabled={!settled || unstaged.length === 0}
+        onclick={() => change(unstaged, [])}
+      >Select All</button>
+      <button type="button" class="cancel" disabled={busy} onclick={cancel}>Cancel</button>
+    </menu>
+  </div>
+{/snippet}
+
 <style>
-  #check-all + span {
-    font-style: italic;
-    font-weight: bolder;
-  }
-
-  #check-all::before {
-    content: "";
-    width: 0.7em;
-    height: 0.7em;
-    transform: scale(0);
-    transition: transform 120ms ease-in-out;
-    background: currentColor;
-    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
-  }
-
-  #check-all:checked::before { transform: scale(1); }
-
-  #check-all:focus-visible {
-    outline: 2px solid Highlight;
-    outline-offset: 2px;
-  }
-
   h2 {
     margin: 0;
   }
 
-  dialog {
+  #publish {
     max-height: 90dvh;
     overflow-y: auto;
-    min-width: 33dvw;
+    /* Wide enough for the four buttons on one row, where there’s room:
+       no wider than the browser’s own `max-width` for a modal dialog,
+       as `min-width` wins over it. */
+    min-width: min(100% - 2em - 6px, max(33dvw, 30em));
   }
 
   li {
@@ -272,5 +326,49 @@
 
   img {
     width: 2em;
+  }
+
+  /* A CID is one long word. */
+  #published a {
+    overflow-wrap: anywhere;
+  }
+
+  /* The bar’s own width picks the layout, not the screen’s. */
+  .bar {
+    container-type: inline-size;
+    margin-block: 1rem;
+  }
+
+  /* Two rows by default, Cancel & Publish at the list’s outer ends. */
+  menu.actions {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    grid-template-areas:
+      ". cancel publish"
+      ". select unselect";
+    gap: 0.5em;
+    margin: 0;
+    padding: 0;
+
+    &.bottom {
+      grid-template-areas:
+        ". select unselect"
+        ". cancel publish";
+    }
+
+    & > .add { grid-area: publish; }
+    & > .cancel { grid-area: cancel; }
+    & > .select { grid-area: select; }
+    & > .unselect { grid-area: unselect; }
+  }
+
+  /* All four buttons need about 19em. */
+  @container (width >= 20em) {
+    menu.actions,
+    menu.actions.bottom {
+      grid-template-columns: repeat(4, auto);
+      grid-template-areas: "cancel select unselect publish";
+      justify-content: space-between;
+    }
   }
 </style>
