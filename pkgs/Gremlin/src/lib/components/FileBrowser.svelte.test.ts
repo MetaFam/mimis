@@ -3,11 +3,14 @@ import { cleanup, render } from 'vitest-browser-svelte'
 import { page } from 'vitest/browser'
 import FileBrowser from './FileBrowser.svelte'
 import type { Listing } from '#lib/remotes/listing.remote.js'
+import { toHTTP } from '#lib/gateway.js'
 import settings from '#lib/settings.svelte.js'
 import { ranking } from '#lib/remotes/ranking.remote.js'
 import { addFiles } from '#lib/ipfs.js'
 import type { View } from '#lib/views.js'
 import { versions } from '#lib/remotes/versions.remote.js'
+import People from '#assets/users.svg?url'
+import Folder from '#assets/folder.svg?url'
 
 type Listed = (where?: { path: Array<string> }) => Promise<Listing> & { refresh: () => void }
 
@@ -160,6 +163,14 @@ describe('tiles (FR-015)', () => {
   it('shows no count for a single Content', async () => {
     const tile = await tileWith([content('bafyOnly', 'image/png')])
     expect(tile.querySelector('.choices')).toBeNull()
+  })
+
+  it('keeps a file’s broken image broken, with no fallback (019 R4)', async () => {
+    const tile = await tileWith([content('bafyBroken', 'image/png')])
+    const img = tile.querySelector('img')!
+    const src = img.getAttribute('src')
+    img.dispatchEvent(new Event('error'))
+    expect(img.getAttribute('src')).toBe(src)
   })
 
   it('displays a Spot’s best Content only (FR-015)', async () => {
@@ -1649,12 +1660,18 @@ describe('the system’s folder (017 US1)', () => {
   const ADDRESS = `0xAbC${'1'.repeat(37)}`
   const pathOf = (anchor: HTMLAnchorElement) => decodeURI(new URL(anchor.href).pathname) + new URL(anchor.href).search
 
+
+  const { ipfsURLPattern } = settings
+
   beforeEach(() => {
+    // A picture that loads, so it isn’t swapped for the folder before it’s checked.
+    settings.ipfsURLPattern = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" id="{cid}"/>'
     published.mockReset()
     listing.mockClear()
   })
 
   afterEach(() => {
+    settings.ipfsURLPattern = ipfsURLPattern
     listing.mockReset()
     listing.mockImplementation(() => Object.assign(
       Promise.resolve<Listing>({
@@ -1666,30 +1683,68 @@ describe('the system’s folder (017 US1)', () => {
     ))
   })
 
-  it('lists a program’s entries as links into it, & nothing else', async () => {
-    published.mockResolvedValue({ entries: [{ name: ADDRESS }] })
-    await render(FileBrowser, { props: { path: ['Mïmis', 'users'], published: {} } })
-    await vi.waitFor(() => expect(document.querySelector('.folders a')).not.toBeNull())
+  const ROWS = 'nav.details ul[data-screen="A"] > li, nav.details tbody tr'
+  /** The one entry a program lists at `path`, once shown. */
+  const entryAt = async (path: Array<string>, name: string, held: object = {}) => {
+    published.mockResolvedValue({ entries: [{ name, ...held }] })
+    await render(FileBrowser, { props: { path, published: {} } })
+    const row = await vi.waitFor(() => {
+      const rows = document.querySelectorAll<HTMLElement>(ROWS)
+      expect(rows).toHaveLength(1)
+      return rows[0]
+    })
+    const link = row.querySelector<HTMLAnchorElement>('a')!
+    return {
+      row, link, img: row.querySelector('img')!,
+      text: (row.querySelector('.resource') ?? link).textContent!.trim(),
+    }
+  }
+
+  it.each(['icons', 'table'])('lists a program’s entries as inert tiles, in the %s layout', async (layout) => {
+    settings.detailsView = layout as 'icons' | 'table'
+    const { link, img, text } = await entryAt(['Mïmis', 'users'], ADDRESS)
     expect(published).toHaveBeenCalledWith({ path: ['Mïmis', 'users'] })
     expect(listing).not.toHaveBeenCalled()
-    const links = [...document.querySelectorAll<HTMLAnchorElement>('nav.details a')]
-    expect(links.map(({ textContent }) => textContent)).toEqual(['0xAbC1…1111/'])
-    expect(links[0].title).toBe(ADDRESS)
-    expect(pathOf(links[0])).toBe(`/Mïmis/users/${ADDRESS}/`)
+    expect(text).toBe('0xAbC1…1111')
+    expect(link.title).toBe(ADDRESS)
+    expect(pathOf(link)).toBe(`/Mïmis/users/${ADDRESS}/`)
+    expect(img.getAttribute('loading')).toBe('lazy')
     expect(document.querySelectorAll('[draggable="true"]')).toHaveLength(0)
     const opened = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
-    links[0].dispatchEvent(opened)
+    link.dispatchEvent(opened)
     expect(opened.defaultPrevented).toBe(false)
     expect(document.querySelector('menu.context')).toBeNull()
+    expect(drops.map(({ path }) => path().join('/'))).not.toContain(`Mïmis/users/${ADDRESS}`)
+    expect([...document.querySelectorAll('.views button')].map(({ textContent }) => textContent))
+    .toEqual(['▦', '☰'])
   })
 
-  it('shows an entry that isn’t an address whole, with no title', async () => {
-    published.mockResolvedValue({ entries: [{ name: 'users' }] })
-    await render(FileBrowser, { props: { path: ['Mïmis'], published: {} } })
-    await vi.waitFor(() => expect(document.querySelector('.folders a')).not.toBeNull())
-    const link = document.querySelector<HTMLAnchorElement>('.folders a')!
-    expect(link.textContent).toBe('users/')
-    expect(link.hasAttribute('title')).toBe(false)
+  it('shows an entry that isn’t an address whole', async () => {
+    const { link, text } = await entryAt(['Mïmis', 'users'], 'plain')
+    expect(text).toBe('plain')
+    expect(link.title).toBe('plain')
+  })
+
+  it.each(['icons', 'table'])('pictures an entry by the picture endpoint, lazily, in the %s layout (019 FR-007)', async (layout) => {
+    settings.detailsView = layout as 'icons' | 'table'
+    // The endpoint isn’t served here, so its failure mustn’t swap the picture first.
+    const held = (evt: Event) => evt.stopImmediatePropagation()
+    document.addEventListener('error', held, true)
+    try {
+      const { img } = await entryAt(['Mïmis', 'users'], ADDRESS)
+      expect(decodeURI(new URL(img.src).pathname)).toBe(`/api/picture/Mïmis/users/${ADDRESS}`)
+      expect(img.getAttribute('loading')).toBe('lazy')
+    } finally {
+      document.removeEventListener('error', held, true)
+    }
+  })
+
+  it('falls back to the folder icon once when an entry’s picture fails (019 R4)', async () => {
+    const { img } = await entryAt(['Mïmis', 'users'], ADDRESS)
+    img.dispatchEvent(new Event('error'))
+    expect(img.getAttribute('src')).toBe(Folder)
+    img.dispatchEvent(new Event('error'))
+    expect(img.getAttribute('src')).toBe(Folder)
   })
 
   it.each(['icons', 'table'])('shows the root’s `Mïmis` last & inert, in the %s layout', async (layout) => {
@@ -1718,6 +1773,106 @@ describe('the system’s folder (017 US1)', () => {
     vi.mocked(addFiles).mockClear()
     last.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }))
     expect(addFiles).not.toHaveBeenCalled()
+  })
+
+  /** The root listing, with `Mïmis` last, once shown. */
+  const rootMimis = async ({ icon = 'bafywell' }: { icon?: string | null } = {}) => {
+    const system = {
+      ...(icon ? { icon } : {}),
+      name: 'Mïmis', ids: [9], parents: [], contents: [], container: true, childCount: 2, system: true as const,
+    }
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({ layers: [1], own: 1, contents: [], children: [system] }),
+      { refresh },
+    ))
+    await render(FileBrowser, { props: { path: [] } })
+    return vi.waitFor(() => {
+      const row = document.querySelector<HTMLElement>(ROWS)
+      expect(row?.querySelector('img')).toBeTruthy()
+      return row!
+    })
+  }
+
+  it.each(['icons', 'table'])('pictures the root’s `Mïmis` by its icon, in the %s layout (019 FR-002)', async (layout) => {
+    settings.detailsView = layout as 'icons' | 'table'
+    const row = await rootMimis()
+    expect(row.querySelector('img')!.getAttribute('src')).toBe(toHTTP({ cid: 'bafywell' }))
+    if(layout === 'table') {
+      const [, children] = row.querySelectorAll('td.count')
+      expect(children.textContent).toBe('')
+    }
+  })
+
+  it('falls back to the folder icon when `Mïmis`’s picture fails (019 FR-004)', async () => {
+    const img = (await rootMimis()).querySelector('img')!
+    img.dispatchEvent(new Event('error'))
+    expect(img.getAttribute('src')).toBe(Folder)
+  })
+
+  it('shows `Mïmis` as a folder when it has no icon (019 FR-004)', async () => {
+    expect((await rootMimis({ icon: null })).querySelector('img')!.getAttribute('src')).toBe(Folder)
+  })
+
+  it.each(['icons', 'table'])('pictures `users` by its icon, inert, in the %s layout (019 FR-002)', async (layout) => {
+    settings.detailsView = layout as 'icons' | 'table'
+    const { row, img } = await entryAt(['Mïmis'], 'users', { contents: [], icon: 'bafypeople' })
+    expect(img.getAttribute('src')).toBe(toHTTP({ cid: 'bafypeople' }))
+    expect(row.querySelector('[draggable="true"]')).toBeNull()
+  })
+
+  it('shows a Spot without an icon as a folder, asking for no picture', async () => {
+    const { img } = await entryAt(['Mïmis'], 'icons', { contents: [] })
+    expect(img.getAttribute('src')).toBe(Folder)
+  })
+
+  it('shows a file in `icons` as itself', async () => {
+    const contents = [{ id: 5, uuid: 'w1', type: 'image/svg+xml', cid: 'bafywell', size: 9, versions: 1, spot: 4 }]
+    const { img } = await entryAt(['Mïmis', 'icons'], 'home', { contents })
+    expect(img.getAttribute('src')).toBe(toHTTP({ cid: 'bafywell' }))
+  })
+})
+
+describe('a users list', () => {
+  const ADDRESS = `0xAbC${'1'.repeat(37)}`
+  const at = async (path: Array<string>, children: Listing['children'], rest: Partial<Listing> = {}) => {
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({ layers: [1], own: 1, contents: [], children, ...rest }), { refresh },
+    ))
+    await render(FileBrowser, { props: { path, me: '0xme' } })
+    return vi.waitFor(() => {
+      const row = document.querySelector<HTMLElement>('nav.details ul[data-screen="A"] > li, nav.details tbody tr')
+      expect(row).not.toBeNull()
+      return row!
+    })
+  }
+  const opened = (row: HTMLElement) => {
+    const evt = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, ctrlKey: true })
+    row.dispatchEvent(evt)
+    return evt.defaultPrevented
+  }
+
+  it('is an entry like any other, with the people as its icon until it has Content', async () => {
+    const list = { name: 'users', ids: [5], parents: [1], contents: [], container: true, childCount: 0, script: 'users' }
+    const row = await at([], [list])
+    expect(row.querySelector('img')!.getAttribute('src')).toBe(People)
+    expect(row.querySelector('[draggable="true"]') ?? row.getAttribute('draggable')).toBeTruthy()
+    expect(opened(row)).toBe(true)
+  })
+
+  it('lists users who can’t be moved or renamed, each with their picture', async () => {
+    const person = { name: ADDRESS, ids: [], parents: [], contents: [], container: true, childCount: 0, by: 'users' }
+    const held = (evt: Event) => evt.stopImmediatePropagation()
+    document.addEventListener('error', held, true)
+    try {
+      const row = await at(['people', 'all'], [person], { script: 'users' })
+      const link = row.querySelector<HTMLAnchorElement>('a')!
+      expect(link.title).toBe(ADDRESS)
+      expect(new URL(link.href).pathname).toBe(`/people/all/${ADDRESS}/`)
+      expect(new URL(row.querySelector('img')!.src).pathname).toBe(`/api/picture/users/${ADDRESS}`)
+      expect(row.querySelector('[draggable="true"]')).toBeNull()
+    } finally {
+      document.removeEventListener('error', held, true)
+    }
   })
 })
 

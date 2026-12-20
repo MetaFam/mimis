@@ -35,6 +35,7 @@ const { listing, searchSpots, receiveUpdate, moved, published, myDevice, state }
 vi.mock('#lib/components/SIWE.svelte', () => import('#lib/components/SIWE.stub.svelte'))
 vi.mock('#lib/remotes/listing.remote.js', () => ({ listing }))
 vi.mock('#lib/remotes/published.remote.js', () => ({ published, publishedVersions: vi.fn(() => Promise.resolve([])) }))
+vi.mock('#lib/remotes/addUsersList.remote.js', () => ({ addUsersList: vi.fn() }))
 vi.mock('#lib/remotes/myDevice.remote.js', () => ({ myDevice }))
 vi.mock('#lib/remotes/searchSpots.remote.js', () => ({ searchSpots }))
 vi.mock('#lib/remotes/receiveUpdate.remote.js', () => ({ receiveUpdate }))
@@ -106,6 +107,16 @@ beforeEach(async () => {
 
 afterEach(() => {
   document.body.innerHTML = ''
+})
+
+describe('the actions menu', () => {
+  it('offers to add a users list, opening its dialog', async () => {
+    const button = [...document.querySelectorAll<HTMLButtonElement>('#actions button')]
+    .find(({ textContent }) => textContent?.trim() === 'Add Users List')!
+    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    button.click()
+    await vi.waitFor(() => expect(document.querySelector<HTMLDialogElement>('dialog#add-users')!.open).toBe(true))
+  })
 })
 
 describe('the welcome view (US1)', () => {

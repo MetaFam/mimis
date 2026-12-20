@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-svelte'
-import { settings } from '#lib/settings.svelte.js'
+import { settings, shareGateway } from '#lib/settings.svelte.js'
 import ConfigDialog from './ConfigDialog.svelte'
 
 const button = () => (
@@ -10,6 +10,10 @@ const button = () => (
 const handler = (value: unknown) => {
   Object.defineProperty(navigator, 'registerProtocolHandler', { value, configurable: true })
 }
+
+const labeled = (dialog: Element, label: string) => (
+  [...dialog.querySelectorAll('button')].find(({ textContent }) => textContent?.trim() === label)!
+)
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -54,9 +58,6 @@ describe('closing without saving (B7)', () => {
     const box = dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!
     return { dialog, box }
   }
-  const labeled = (dialog: Element, label: string) => (
-    [...dialog.querySelectorAll('button')].find(({ textContent }) => textContent?.trim() === label)!
-  )
 
   it.each([
     ['✘', (dialog: HTMLDialogElement) => userEvent.click(labeled(dialog, '✘'))],
@@ -87,5 +88,73 @@ describe('closing without saving (B7)', () => {
     await opened()
     await vi.waitFor(() => expect(box.checked).toBe(!debugging))
     expect(settings.debugging).toBe(!debugging)
+  })
+})
+
+describe('Details Zoom (019 T027)', () => {
+  const { detailsZoom } = settings
+  const stored = { ...localStorage }
+  const prevent = (evt: Event) => evt.preventDefault()
+  const field = (label: string) => (
+    [...document.querySelectorAll('label')]
+    .find((each) => each.querySelector('span')?.textContent === label)!
+    .querySelector('input')!
+  )
+  const opened = async () => {
+    await render(ConfigDialog)
+    const dialog = document.querySelector<HTMLDialogElement>('dialog#config')!
+    dialog.showModal()
+    return dialog
+  }
+
+  beforeEach(() => {
+    document.addEventListener('submit', prevent)
+  })
+
+  afterEach(() => {
+    document.removeEventListener('submit', prevent)
+    settings.detailsZoom = detailsZoom
+    localStorage.clear()
+    Object.entries(stored).forEach(([key, value]) => localStorage.setItem(key, value))
+  })
+
+  it('discards a changed Details Zoom on Cancel', async () => {
+    const dialog = await opened()
+    await userEvent.fill(field('Details Zoom'), '3')
+    await userEvent.click(labeled(dialog, 'Cancel'))
+    await vi.waitFor(() => expect(dialog.open).toBe(false))
+    expect(settings.detailsZoom).toBe(detailsZoom)
+  })
+})
+
+describe('the gateway setting, as the server sees it (019 R3)', () => {
+  const name = 'mimis-setting-ipfs-url-pattern'
+  const { ipfsURLPattern } = settings
+  const stored = localStorage.getItem(name)
+  const cookie = () => {
+    const found = document.cookie.split('; ').find((each) => each.startsWith(`${name}=`))
+    return found && decodeURIComponent(found.slice(name.length + 1))
+  }
+
+  afterEach(() => {
+    settings.ipfsURLPattern = ipfsURLPattern
+    if(stored == null) localStorage.removeItem(name)
+    else localStorage.setItem(name, stored)
+    shareGateway()
+  })
+
+  it('shares one that was already stored', () => {
+    localStorage.setItem(name, 'http://{cid}.ipfs.example:8888{path}')
+    shareGateway()
+    expect(cookie()).toBe('http://{cid}.ipfs.example:8888{path}')
+  })
+
+  it('shares one on saving it, & drops it on clearing it', () => {
+    settings.ipfsURLPattern = 'http://{cid}.ipfs.example:8888{path}'
+    settings.save('ipfsURLPattern')
+    expect(cookie()).toBe('http://{cid}.ipfs.example:8888{path}')
+    settings.ipfsURLPattern = ''
+    settings.save('ipfsURLPattern')
+    expect(cookie()).toBeUndefined()
   })
 })

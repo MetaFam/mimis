@@ -23,6 +23,8 @@ export interface Tree {
   /** Mounted links, by the uuid of the link each mounts. */
   linked: Array<{ uuid: string, path: string, target: string, creator?: string }>
   children: Record<string, Tree>
+  /** What computes its entries, if something does. */
+  script?: string
 }
 
 const utf8 = new TextEncoder()
@@ -31,7 +33,7 @@ export const byKey = <T>(key: (item: T) => string) => (a: T, b: T) => (
 )
 
 type Entry = Record<string, unknown>
-type Version = { uuid: string, previous?: CID, root?: true } & Record<string, unknown>
+type Version = { uuid: string, previous?: CID, root?: true, script?: string } & Record<string, unknown>
 
 /** A published Spot folded from its versions, without its children’s. */
 export interface Folded extends Omit<Tree, 'children'> {
@@ -125,7 +127,10 @@ export function publishedReader(
         }
       }
     }
-    return (field: string) => [...state.get(field)!.values()]
+    return {
+      entries: (field: string) => [...state.get(field)!.values()],
+      script: versions.findLast(({ script }) => script != null)?.script,
+    }
   }
 
   /** The Content a holding `entry` names, folded from its `target`. */
@@ -136,7 +141,7 @@ export function publishedReader(
     if(version.uuid !== uuid) {
       throw new Error(`Content version ${newest} is ${version.uuid}, not ${uuid}.`)
     }
-    const held = await fold(newest, ['blobs', 'mounts'])
+    const { entries: held } = await fold(newest, ['blobs', 'mounts'])
     return {
       uuid: uuid as string,
       type: type as string,
@@ -186,10 +191,12 @@ export function publishedReader(
   const folds = memo<string, Folded>()
   const spotAt = (uuid: string, target: CID) => (
     folds(`${uuid} ${target}`, async () => {
-      const entries = await fold(
+      const { entries, script } = await fold(
         (await latest()).get(uuid) ?? target, ['contains', 'mounts', 'contents'],
       )
-      const spot: Folded = { uuid, contents: [], mounts: [], linked: [], contains: [] }
+      const spot: Folded = {
+        uuid, contents: [], mounts: [], linked: [], contains: [], ...(script ? { script } : {}),
+      }
       for(const entry of entries('contents')) spot.contents.push(await contentOf(entry))
       for(const { uuid, path, target: mounted, creator, order } of entries('mounts')) {
         const by = creator ? { creator: creator as string } : {}
@@ -248,17 +255,19 @@ export function publishedReader(
 
   /**
    * The Spots from the root, or from Spot `from`, down `path`, or the
-   * segment at which the path leaves the tree.
+   * segment at which the path leaves the tree, & the script of the Spot
+   * it leaves, if it has one.
    */
   const at = async (
     path: Array<string>, from?: string,
-  ): Promise<{ spots: Array<Folded> } | { missing: number } | { missing: 'spot' }> => {
+  ): Promise<{ spots: Array<Folded> } | { missing: number, script?: string } | { missing: 'spot' }> => {
     const start = from == null ? await root() : await spotOf(from)
     if(!start) return { missing: 'spot' }
     const spots = [start]
     for(const [n, name] of path.entries()) {
-      const entry = spots.at(-1)!.contains.find(({ path }) => path === name)
-      if(!entry) return { missing: n }
+      const { contains, script } = spots.at(-1)!
+      const entry = contains.find(({ path }) => path === name)
+      if(!entry) return { missing: n, ...(script ? { script } : {}) }
       spots.push(await childOf(entry))
     }
     return { spots }
@@ -270,8 +279,14 @@ export function publishedReader(
       const walk = async (spot: Folded): Promise<Tree> => {
         const children: Record<string, Tree> = {}
         for(const entry of spot.contains) children[entry.path] = await walk(await childOf(entry))
-        const { contents, mounts, linked } = spot
-        return { contents: contents.map((content) => ({ ...content })), mounts, linked, children }
+        const { contents, mounts, linked, script } = spot
+        return {
+          contents: contents.map((content) => ({ ...content })),
+          mounts,
+          linked,
+          children,
+          ...(script ? { script } : {}),
+        }
       }
       return walk(await root())
     }) as Promise<Tree>
@@ -299,7 +314,7 @@ export function publishedReader(
       for(const { update } of (await updates()).toReversed()) {
         const version = await get(update.spots, spot, blocks)
         if(!version) continue
-        const entry = (await fold(version, ['contents']))('contents').find(({ uuid }) => (
+        const entry = (await fold(version, ['contents'])).entries('contents').find(({ uuid }) => (
           uuid === target
         ))
         if(entry) return contentOf(entry)

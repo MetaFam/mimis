@@ -37,11 +37,14 @@ export interface Conglomeration {
   contents: Array<Tagged<Listed>>
   mounts: Array<Tagged<PublishedListing['mounts'][number]>>
   unresolved: Array<Tagged<PublishedListing['unresolved'][number]>>
+  /** The script computing its entries, if one does. */
+  script?: string
 }
 
 export type Missing = (
   | { missing: 'author' | 'updates' | 'spot' }
-  | { missing: 'path', nearest: Array<string> }
+  /** With the `script` computing the entries of the Spot at `nearest`, if one does. */
+  | { missing: 'path', nearest: Array<string>, script?: string }
 )
 
 export type PublishedResult = Missing | PublishedListing | Conglomeration
@@ -202,7 +205,8 @@ async function listingOf(
       ids: [child.uuid],
       parents: [spot.uuid],
       contents: (await contentsOf(child, author, readerOf)).contents,
-      container: child.contains.length + child.mounts.length + child.linked.length > 0,
+      container: child.contains.length + child.mounts.length + child.linked.length > 0 || child.script != null,
+      ...(child.script ? { script: child.script } : {}),
       childCount: child.contains.length + child.linked.length,
     }
   }))
@@ -210,6 +214,7 @@ async function listingOf(
   const by = (creator?: string) => (creator && creator !== author ? { creator } : {})
   return {
     head: head.toString(),
+    ...(spot.script ? { script: spot.script } : {}),
     layers: [spot.uuid],
     own: null,
     contents,
@@ -257,13 +262,20 @@ export async function publishedAt(
       const head = CID.parse(named.head)
       const { reader, readerOf, found } = await readAt({ source, blocks, author, head, path, from })
       if('missing' in found && found.missing === 'spot') return { missing: 'spot' }
-      if('missing' in found) return { missing: 'path', nearest: path.slice(0, found.missing) }
+      if('missing' in found) return missingPath(path, [found])
       return await listingOf({ reader, spots: found.spots, head, author, readerOf })
     }
     return await conglomerate({ source, blocks, author, device, path, from, devices })
   } catch(err) {
     return failing(err)
   }
+}
+
+/** The furthest any of `reads` got along `path`. */
+const missingPath = (path: Array<string>, reads: Array<{ missing: number, script?: string }>) => {
+  const depth = Math.max(...reads.map(({ missing }) => missing))
+  const script = reads.find((read) => read.missing === depth && read.script)?.script
+  return { missing: 'path' as const, nearest: path.slice(0, depth), ...(script ? { script } : {}) }
 }
 
 async function conglomerate(
@@ -292,8 +304,7 @@ async function conglomerate(
   const reads = all.sort((a, b) => b.at.localeCompare(a.at) || b.device.localeCompare(a.device))
   const listed = reads.flatMap(({ device, listing }) => (listing ? [{ device, listing }] : []))
   if(listed.length === 0) {
-    const nearest = Math.max(...reads.map(({ found }) => ('missing' in found ? found.missing : path.length)))
-    return { missing: 'path', nearest: path.slice(0, nearest) }
+    return missingPath(path, reads.flatMap(({ found }) => ('missing' in found ? [found] : [])))
   }
 
   const tag = <T>(device: string) => (item: T) => ({ ...item, device })
@@ -313,8 +324,10 @@ async function conglomerate(
       }
     }
   }
+  const script = listed.find(({ listing }) => listing.script)?.listing.script
   return {
     conglomeration: true,
+    ...(script ? { script } : {}),
     ...(device ? { unknown: device } : {}),
     devices: reads.map(({ device, head, at }) => ({ device, head, at })),
     children: [...children.values()].sort(byKey(({ name }) => name)),

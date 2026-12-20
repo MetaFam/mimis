@@ -85,6 +85,7 @@ interface Spot {
   uuid: string
   previous?: CID                   // this Spot's prior version; absent for its first
   root?: true                      // only on the user's root's first version (the first link, if chained)
+  script?: string                  // what computes the Spot's entries, such as `users`; on each version (its first link)
   contains?: Array<
     | { uuid: string, path: string, target: CID }   // uuid: the link's own (the CONTAINS edge's)
     | { tombstone: string }                          // a link uuid
@@ -102,6 +103,7 @@ interface Spot {
 
 - A version lists only entries that changed since `previous`. A version with none is valid only as a Spot's first, such as a new empty Spot.
 - `contains[].target` is the child's version when the entry was written. Readers find the child's latest version by its `uuid`, read from that target (FR-011).
+- A Spot with a `script` has no `contains` of its own. A reader with that script installed lists what it gives, & one without it can't list the Spot. The name is all that's published: no code is. A reader takes the newest version's `script`.
 - `path` is published exactly as it is stored, in any script, and including `/`.
 
 ## `Content` version

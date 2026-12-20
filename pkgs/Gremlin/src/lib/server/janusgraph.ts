@@ -338,6 +338,21 @@ export async function writeAll(
   }
 }
 
+/** Why nothing can be put in a Spot whose entries `script` computes. */
+export const noEntries = (script: string) => (
+  error(409, `This folder’s entries come from its “${script}” script, so nothing can be added to it.`)
+)
+
+/** The scripts of the incoming Spot & those it contains along `path`, but for its last. */
+const scriptsAlong = ([name, ...rest]: Array<string>): GraphTraversal => (
+  rest.length === 0 ? __.values('script') : (
+    __.union(
+      __.values('script'),
+      __.outE('CONTAINS').has('path', name).inV().flatMap(scriptsAlong(rest)),
+    )
+  )
+)
+
 export async function mergePath({
   source = g(), containerId, path, now: createdAt, traversal,
 }: {
@@ -357,12 +372,14 @@ export async function mergePath({
     traversal = source.V(containerId)
   }
   traversal ??= await writeLayer()
-  if(path.length > 0 && isSystem(path[0])) {
+  if(path.length > 0) {
     // A traversal can’t be both read & extended, & its `clone()`
     // shares its steps, so it’s read & begun again from its start.
     const { value: start } = await traversal.id().next()
     if(start == null) throw new Error(`No Spot to make “${path[0]}” in.`)
-    if(await source.V(start).in_('WRITES').hasNext()) reservedAt([], path[0])
+    if(isSystem(path[0]) && await source.V(start).in_('WRITES').hasNext()) reservedAt([], path[0])
+    const { value: script } = await source.V(start).flatMap(scriptsAlong(path)).limit(1).next()
+    if(script != null) throw noEntries(script as string)
     traversal = source.V(start)
   }
 

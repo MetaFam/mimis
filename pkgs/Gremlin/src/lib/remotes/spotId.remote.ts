@@ -1,10 +1,11 @@
 import gremlin from 'gremlin'
 import * as v from 'valibot'
 import { command } from '$app/server'
-import { error } from '@sveltejs/kit'
+import { error, isHttpError } from '@sveltejs/kit'
 import {
-  writeLayer,
+  g, writeLayer,
 } from '#lib/server/janusgraph.js'
+import { crossing } from '#lib/server/listing.js'
 import { upsertSpot } from './upsertSpot.remote'
 import { listing } from './listing.remote'
 
@@ -47,12 +48,17 @@ export const spotId = command(
       }
 
       let { value: id = null } = await traversal.id().next()
+      // Without an id, what’s added would go to the root instead.
+      if(id == null && path.length > 1 && await crossing({ source: g(), from: await writeLayer(), path, maxDepth })) {
+        throw error(409, `/${path.join('/')}/ is in someone’s published tree, so it can’t be changed here.`)
+      }
       if(id == null && create) {
         id = await upsertSpot({ subdirectory: path })
       }
       void listing({ path }).refresh()
       return id
     } catch(err) {
+      if(isHttpError(err)) throw err
       console.error({ spotId: err })
       throw error(500, `Spot ID: "${(err as Error).message}"`)
     }

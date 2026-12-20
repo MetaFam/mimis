@@ -9,7 +9,7 @@ import { splitName, typeForName } from '#lib/mimetypes.js'
 import { rank } from '#lib/rank.js'
 import { build } from '#lib/mst.js'
 import {
-  cidFor, encodeContent, encodeSpot, encodeUpdate, MAX_BLOCK, typedDataFor, type Signed,
+  cidFor, encodeContent, encodeSpot, encodeUpdate, MAX_BLOCK, typedDataFor, type Holding, type Signed,
 } from '#lib/updates.js'
 import type { Blocks } from '#lib/server/blocks.js'
 import { entriesOf, treeOf, type Fields } from '#lib/server/changes.js'
@@ -382,20 +382,34 @@ export interface PublishedTree { [name: string]: PublishedTree | string }
 
 /**
  * Records `tree` as `account`’s first Update from a new Device, as
- * another site would send it. The Device’s uuid.
+ * another site would send it, with `contents`, best first, on its
+ * root. The Device’s uuid.
  */
 export async function publishTree(
-  { source, blocks, account, tree }:
+  { source, blocks, account, tree, contents = [] }:
   {
     source: GraphTraversalSource
     blocks: Blocks
     account: ReturnType<typeof testAccount>
     tree: PublishedTree
+    contents?: Array<{ cid: string, type: string }>
   },
 ) {
   const put = async (links: Array<{ bytes: Uint8Array, cid: CID }>) => {
     for(const { bytes } of links) await blocks.put(bytes)
     return links.at(-1)!.cid
+  }
+  const held = async (leaves: Array<{ cid: string, type: string }>) => {
+    const holdings: Array<Holding> = []
+    for(const { cid, type } of leaves) {
+      const uuid = uuidV7()
+      const target = await put(await encodeContent({
+        uuid, blobs: [{ uuid: uuidV7(), cid: CID.parse(cid), size: 1, type }],
+      }))
+      const after = holdings.at(-1)?.uuid
+      holdings.push({ uuid, type, ...(after ? { after } : {}), target })
+    }
+    return holdings
   }
   const encodeTree = async (uuid: string, tree: PublishedTree, root = false): Promise<CID> => {
     const contains = []
@@ -403,17 +417,14 @@ export async function publishTree(
       const child = uuidV7()
       let target: CID
       if(typeof sub === 'string') {
-        const content = uuidV7()
-        const held = await put(await encodeContent({
-          uuid: content, blobs: [{ uuid: uuidV7(), cid: CID.parse(sub), size: 1, type: 'text/plain' }],
-        }))
-        target = await put(await encodeSpot({ uuid: child, contents: [{ uuid: content, type: 'text/plain', target: held }] }))
+        target = await put(await encodeSpot({ uuid: child, contents: await held([{ cid: sub, type: 'text/plain' }]) }))
       } else {
         target = await encodeTree(child, sub)
       }
       contains.push({ uuid: uuidV7(), path, target })
     }
-    return put(await encodeSpot({ uuid, ...(root ? { root: true as const } : {}), contains }))
+    const own = root && contents.length > 0 ? { contents: await held(contents) } : {}
+    return put(await encodeSpot({ uuid, ...(root ? { root: true as const } : {}), contains, ...own }))
   }
   const root = uuidV7()
   const fields: Signed = {
@@ -478,8 +489,11 @@ export async function snapshot(
     return held.some(({ kind }) => kind === 'MOUNT') ? showsOf(target, new Set([...seen, target])) : blobsOf(held)
   }
   const grow = (id: Id): Snapshot => {
-    const tree: Snapshot = { contents: [], mounts: [], linked: [], children: {} }
-    for(const { fields, to } of spots.get(id)!.entries) {
+    const { entries, script } = spots.get(id)!
+    const tree: Snapshot = {
+      contents: [], mounts: [], linked: [], children: {}, ...(script ? { script } : {}),
+    }
+    for(const { fields, to } of entries) {
       if(fields.kind === 'CONTAINS') {
         tree.children[fields.path] = grow(to)
       } else if(fields.kind === 'MOUNT' && 'path' in fields) {

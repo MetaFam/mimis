@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import Breadcrumbs from './Breadcrumbs.svelte'
   import FileBrowser from './FileBrowser.svelte'
+  import { listing } from '#lib/remotes/listing.remote.js'
   import relocations, { follow } from '#lib/relocations.svelte.js'
   import { SPOTS, type View } from '#lib/views.js'
   import type { Reference } from '#lib/links.js'
@@ -25,6 +26,11 @@
     onerror?: (msg: string) => void
   } = $props()
 
+  /** The tree given, or the published one the path leads into through a users list. */
+  const reference = $derived<Reference | null>(
+    published ?? (path.length > 0 && (await listing({ path })).walks ? {} : null)
+  )
+
   // Only what’s renamed or moved after this pane opens moves it.
   let seen = relocations.latest
   $effect(() => {
@@ -36,12 +42,15 @@
 </script>
 
 <section id="browse" {hidden}>
-  <nav id="crumbs">
-    <Breadcrumbs bind:path bind:view address={me} {published} {onerror}/>
-  </nav>
-  <section id="files">
-    <FileBrowser bind:path bind:query bind:view {me} {published} {onerror}/>
-  </section>
+  <!-- Remade for another kind of tree, since a published one takes no drops. -->
+  {#key reference == null}
+    <nav id="crumbs">
+      <Breadcrumbs bind:path bind:view address={me} published={reference} {onerror}/>
+    </nav>
+    <section id="files">
+      <FileBrowser bind:path bind:query bind:view {me} published={reference} {onerror}/>
+    </section>
+  {/key}
 </section>
 
 <style>

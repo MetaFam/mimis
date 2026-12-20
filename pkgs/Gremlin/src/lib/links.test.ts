@@ -151,6 +151,11 @@ describe('publishedOf with a path (017)', () => {
     expect(of(`device=${device}`, ['docs'])).toBe('malformed')
   })
 
+  it('reads a device alone below a folder, which may be a users list', () => {
+    expect(of(`device=${device}`, ['users', '0xabc'])).toEqual({ device })
+    expect(of('device=bad', ['users', '0xabc'])).toBe('malformed')
+  })
+
   it('reads an author as before, even under /Mïmis/', () => {
     expect(of(`author=${author}`, ['Mïmis'])).toEqual({ author })
   })

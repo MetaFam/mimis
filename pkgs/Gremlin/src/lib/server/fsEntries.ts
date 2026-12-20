@@ -180,11 +180,11 @@ export async function listEntries(where: Where) {
   )
 
   const entries: Array<FSEntry> = []
-  for(const { name, children, created, reps } of listing.children.flatMap(({ name, ids }) => (
-    ids.map((id) => ({ name, ...rows.get(id)! }))
+  for(const { name, script, children, created, reps } of listing.children.flatMap(({ name, ids, script }) => (
+    ids.map((id) => ({ name, script, ...rows.get(id)! }))
   ))) {
     const files = bestOfEachType(reps)
-    if(Number(children) > 0 || files.length === 0) {
+    if(Number(children) > 0 || script != null || files.length === 0) {
       entries.push({ name, kind: 'directory', ...times(created) })
     }
     for(const rep of files) {

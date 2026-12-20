@@ -1,6 +1,4 @@
-import { CID } from 'multiformats'
 import { isHttpError } from '@sveltejs/kit'
-import { settings } from '#lib/settings.svelte.js'
 import { moveSpot } from '#lib/remotes/moveSpot.remote.js'
 import { moveContent } from '#lib/remotes/moveContent.remote.js'
 import { listing } from '#lib/remotes/listing.remote.js'
@@ -10,32 +8,7 @@ import uploads, { begin, type Drop, type UploadItem } from '#lib/uploads.svelte.
 import { splitName } from '#lib/mimetypes.js'
 import type { Node, DirNode } from '../types'
 
-export function toHTTP({ url, cid }: {
-  url?: string | null; cid?: string | CID | null;
-}) {
-  if((!url && !cid) || (url && cid)) {
-    throw new Error('Must provide either `url` xor `cid`.')
-  }
-  let path: Array<string> = []
-  if(url != null) {
-    [,cid, ...path] = Array.from(
-      /^(?:ipfs:\/\/)?([^/]+)(\/.*)?$/.exec(url) ?? []
-    )
-  } else if(cid != null) {
-    if(cid instanceof CID) {
-      cid = cid.toString()
-    }
-    [cid, ...path] = cid.split('/')
-  }
-  if(cid == null) {
-    throw new Error('Could not determine `cid`.')
-  }
-  return (
-    settings.ipfsURLPattern
-    .replace('{cid}', cid)
-    .replace('{path}', `/${path.join('/')}`)
-  )
-}
+export { toHTTP } from '#lib/gateway.js'
 
 export function logHeader(str = 'Mïmis', style: string | null = null) {
   style ??= (

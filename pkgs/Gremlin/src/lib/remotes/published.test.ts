@@ -66,6 +66,11 @@ vi.mock('#lib/server/blocks.js', async (importOriginal) => ({
   kuboBlocks: () => current.blocks,
 }))
 
+vi.mock('#lib/server/systemIcons.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/server/systemIcons.js')>()),
+  storeIcons: async () => {},
+}))
+
 let rollback: () => Promise<void>
 let address: string
 let device: Id
@@ -173,7 +178,16 @@ describe('published without an author (017)', () => {
   })
 
   it('lists the system’s folder', async () => {
-    expect(await published({ path: ['Mïmis'] })).toEqual({ entries: [{ name: 'users' }] })
+    const { entries } = await published({ path: ['Mïmis'] }) as { entries: Array<{ name: string }> }
+    expect(entries.map(({ name }) => name)).toEqual(['icons', 'users'])
+  })
+
+  it('opens a picture in the system’s folder, & its version, without a device (019)', async () => {
+    await signIn(null)
+    const path = ['Mïmis', 'icons', 'home']
+    const { contents: [{ uuid, cid }] } = await published({ path }) as { contents: Array<{ uuid: string, cid: string }> }
+    expect(await publishedVersions({ path, content: uuid })).toMatchObject([{ cid, current: true, authors: [] }])
+    await expect(publishedVersions({ path, content: uuidV7() })).rejects.toMatchObject({ status: 404 })
   })
 
   it('lists known users, checksummed', async () => {

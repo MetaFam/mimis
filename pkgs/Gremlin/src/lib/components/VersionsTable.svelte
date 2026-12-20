@@ -31,7 +31,7 @@
   $effect(() => {
     (
       published
-      ? publishedVersions({ ...published, device: published.device!, path, content: content.uuid })
+      ? publishedVersions({ ...published, device: published.device, path, content: content.uuid })
       : versions({ path, content: content.uuid })
     )
     .then((found) => rows = found)

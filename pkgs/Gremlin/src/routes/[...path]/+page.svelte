@@ -11,6 +11,7 @@
   import Welcome from '#lib/components/Welcome.svelte'
   import SessionBoundary from '#lib/components/SessionBoundary.svelte'
   import NewSpot from '#lib/components/NewSpot.svelte'
+  import NewUsersList from '#lib/components/NewUsersList.svelte'
   import NewFiles from '#lib/components/NewFiles.svelte'
   import ImportDirectoryDialog, {
   } from '#lib/components/ImportDirectoryDialog.svelte'
@@ -41,6 +42,7 @@
   let dualPanes = $state(false)
   let query = $state('')
   let addSpotDialog = $state<HTMLDialogElement>()
+  let addUsersDialog = $state<HTMLDialogElement>()
   let addFilesDialog = $state<HTMLDialogElement>()
   let importDirectoryDialog = $state<HTMLDialogElement>()
   let logDialog = $state<HTMLDialogElement>()
@@ -129,7 +131,7 @@
       const { device, published } = await myDevice()
       if(!published) return null
       const found = await readPublished({ author, device, path })
-      return 'missing' in found ? null : { author, device, path }
+      return 'missing' in found || 'refused' in found ? null : { author, device, path }
     } catch {
       return null
     }
@@ -217,6 +219,13 @@
           >
             Add Directory
             </button></li>
+          <li><button
+            disabled={!whoAmI}
+            commandfor="add-users"
+            command="show-modal"
+          >
+            Add Users List
+          </button></li>
           <li><button
             disabled={!whoAmI}
             commandfor="add-files"
@@ -420,6 +429,11 @@
 
     <NewSpot
       bind:self={addSpotDialog}
+      {path}
+      onerror={(msg: string) => (errorMsg = msg)}
+    />
+    <NewUsersList
+      bind:self={addUsersDialog}
       {path}
       onerror={(msg: string) => (errorMsg = msg)}
     />

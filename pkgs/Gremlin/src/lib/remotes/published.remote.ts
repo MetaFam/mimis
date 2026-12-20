@@ -1,21 +1,22 @@
 import * as v from 'valibot'
-import { error, isHttpError } from '@sveltejs/kit'
-import { getAddress } from 'viem'
+import { error } from '@sveltejs/kit'
 import { query } from '$app/server'
 import { kuboBlocks } from '#lib/server/blocks.js'
 import { rethrow } from '#lib/server/errors.js'
-import { g } from '#lib/server/janusgraph.js'
-import { hasPublished, publishedAt, publishedVersionsAt } from '#lib/server/published.js'
+import { g, layerOf, ownAddress } from '#lib/server/janusgraph.js'
+import { crossing } from '#lib/server/listing.js'
+import { publishedVersionsAt } from '#lib/server/published.js'
 import { SYSTEM } from '#lib/names.js'
-import { locate } from '#lib/server/programs.js'
+import {
+  followed, locate, refusable, run, walkInto, type Ended,
+} from '#lib/server/programs.js'
+import { storeIcons } from '#lib/server/systemIcons.js'
+import { versionsOf } from '#lib/server/versions.js'
 
 export type {
   Conglomeration, Missing, PublishedListing, PublishedResult,
 } from '#lib/server/published.js'
-export type { Entries } from '#lib/server/programs.js'
-
-/** Why a program wouldn’t show what was asked for. */
-export type Refused = { refused: string }
+export type { Entries, Entry, Refused } from '#lib/server/programs.js'
 
 const author = v.pipe(v.string(), v.regex(/^0x[0-9a-fA-F]{40}$/), v.toLowerCase())
 const device = v.pipe(v.string(), v.regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/))
@@ -25,46 +26,44 @@ const path = v.pipe(v.array(v.string()), v.maxLength(256))
 // blocks reachable from a recorded Update, which are public (R12), &
 // known users’ addresses, which are public too (017 R3).
 
-const unpublished = (owner: string) => `${getAddress(owner)} hasn’t published anything yet.`
-
 /**
- * Where `path`, which has no author, leads in the system’s folder, or
- * why its program wouldn’t go there.
+ * What’s at `path`, which has no author: in the system’s folder, or
+ * past a Spot of the session user’s whose entries a script computes.
  */
-const located = async (path: Array<string>) => {
-  if(path[0]?.normalize('NFC') !== SYSTEM) error(400, 'An author is needed.')
-  try {
-    return await locate({ source: g(), path })
-  } catch(err) {
-    if(isHttpError(err) && err.status < 500) return { refused: err.body.message } as Refused
-    throw err
-  }
+async function authorless(
+  { path, device }: { path: Array<string>, device?: string },
+): Promise<Ended> {
+  const source = g()
+  const system = path[0]?.normalize('NFC') === SYSTEM
+  const address = system ? null : await ownAddress()
+  if(!system && address == null) error(400, 'An author is needed.')
+  const found = await refusable(async () => {
+    if(system) {
+      await storeIcons()
+      return locate({ source, path })
+    }
+    const crossed = await crossing({ source, from: layerOf(address!, source), path })
+    if(!crossed) error(400, 'An author is needed.')
+    return run({ source, ...crossed })
+  })
+  if(!('walk' in found)) return { result: found }
+  return walkInto({ source, blocks: kuboBlocks(), device, path, walk: found.walk })
 }
 
 /**
  * What `author` published at `path`, from `device` or, without it,
- * every one; or, with no `author`, what `path` leads to in `/Mïmis/`.
+ * every one; or, with no `author`, what `path` leads to in `/Mïmis/`,
+ * or through a script in the session user’s own tree.
  */
 export const published = query(
   v.object({ author: v.optional(author), device: v.optional(device), path }),
   async ({ author, device, path }) => {
     try {
-      const source = g()
-      const blocks = kuboBlocks()
-      if(author != null) return await publishedAt({ source, blocks, author, device, path })
-      const found = await located(path)
-      if(!('walk' in found)) return found
-      const { walk: { owner, uuid, path: rest } } = found
-      const result = await publishedAt({ source, blocks, author: owner, device, path: rest, from: uuid })
-      if(!('missing' in result)) return result
-      if(result.missing === 'path') {
-        // The walk’s path is what’s left of the one asked for.
-        const prefix = path.slice(0, path.length - rest.length)
-        return { missing: 'path' as const, nearest: [...prefix, ...result.nearest] }
-      }
-      if(result.missing === 'author' || result.missing === 'updates') {
-        return { refused: unpublished(owner) }
-      }
+      const { result } = (
+        author == null
+        ? await authorless({ path, device })
+        : await followed({ source: g(), blocks: kuboBlocks(), author, device, path })
+      )
       return result
     } catch(err) {
       rethrow('Published', err)
@@ -74,18 +73,28 @@ export const published = query(
 
 /** The published versions, newest first, of Content `content` at `path`. */
 export const publishedVersions = query(
-  v.object({ author: v.optional(author), device, path, content: v.string() }),
-  async ({ author, ...args }) => {
+  v.pipe(
+    v.object({ author: v.optional(author), device: v.optional(device), path, content: v.string() }),
+    v.check(({ author, device }) => author == null || device != null, 'A device is needed.'),
+  ),
+  async ({ author, device, path, content }) => {
     try {
       const source = g()
       const blocks = kuboBlocks()
-      if(author != null) return await publishedVersionsAt({ source, blocks, author, ...args })
-      const found = await located(args.path)
-      if('refused' in found) error(404, found.refused)
-      if(!('walk' in found)) error(404, `/${args.path.join('/')}/ holds no versions.`)
-      const { walk: { owner, uuid, path } } = found
-      if(!await hasPublished({ source, author: owner })) error(404, unpublished(owner))
-      return await publishedVersionsAt({ source, blocks, ...args, author: owner, path, from: uuid })
+      const ended = (
+        author == null
+        ? await authorless({ path, device })
+        : await followed({ source, blocks, author, device, path })
+      )
+      const { result } = ended
+      if('refused' in result) error(404, result.refused)
+      if(ended.within) {
+        if(device == null) error(400, 'A device is needed.')
+        return await publishedVersionsAt({ source, blocks, device, content, ...ended.within })
+      }
+      const held = 'contents' in result ? result.contents.find(({ uuid }) => uuid === content) : undefined
+      if(!held) error(404, `/${path.join('/')}/ holds no versions.`)
+      return await versionsOf({ source, content: held.id })
     } catch(err) {
       rethrow('Published Versions', err)
     }

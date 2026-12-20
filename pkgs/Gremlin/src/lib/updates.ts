@@ -36,6 +36,8 @@ export interface SpotVersion {
   uuid: string
   previous?: CID
   root?: true
+  /** The name of what computes its entries, in each of its versions. */
+  script?: string
   contains?: Array<Link | Tombstone>
   mounts?: Array<Mounting | Linking | Tombstone>
   contents?: Array<Holding | Tombstone>
@@ -102,12 +104,12 @@ const ANY_CID = CID.create(
 async function chain(
   { version, fields, label }:
   {
-    version: { uuid: string, previous?: CID, root?: true }
+    version: { uuid: string, previous?: CID, root?: true, script?: string }
     fields: Array<string>
     label: string
   },
 ) {
-  const { uuid, previous, root } = version
+  const { uuid, previous, root, script } = version
   const arrays = fields.map((field) => [
     field,
     sortByKey(field, (version as unknown as Record<string, Array<object>>)[field]),
@@ -118,6 +120,7 @@ async function chain(
       uuid,
       previous: ANY_CID,
       root: true,
+      ...(script ? { script } : {}),
       ...Object.fromEntries(fields.map((field) => [field, []])),
     }).length
     // An array’s header grows from one byte to at most five.
@@ -133,6 +136,7 @@ async function chain(
       uuid,
       ...(before ? { previous: before } : {}),
       ...(links.length === 0 && root ? { root } : {}),
+      ...(links.length === 0 && script ? { script } : {}),
       ...part,
     })
     if(bytes.length > MAX_BLOCK) {

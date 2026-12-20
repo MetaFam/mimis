@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import { error } from '@sveltejs/kit'
+import { error, isHttpError } from '@sveltejs/kit'
 import { command } from '$app/server'
 import { listing } from './listing.remote'
 import settings from '#lib/settings.svelte.js'
@@ -115,6 +115,7 @@ export const addFiles = command(
 
       return values
     } catch(err) {
+      if(isHttpError(err)) throw err
       console.error({ addFiles: err })
       throw error(500, (err as Error).message)
     }

@@ -3,6 +3,15 @@ import { error } from '@sveltejs/kit'
 /** The system’s folder at the root of every tree (spec 017), in NFC. */
 export const SYSTEM = 'Mïmis'
 
+/** The users Program’s name in the system’s folder (spec 017). */
+export const USERS = 'users'
+
+/** The system’s folder of pictures, each for the entry sharing its name. */
+export const ICONS = 'icons'
+
+/** The name in `ICONS` of the picture for the system’s folder itself. */
+export const HOME = 'home'
+
 /** Why `name` can’t name a Spot, or `null` if it can (FR-007). */
 export function nameProblem(name: string) {
   const trimmed = name.trim()

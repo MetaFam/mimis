@@ -2,7 +2,7 @@ import gremlin from 'gremlin'
 import { reservedAt } from '#lib/names.js'
 import { hold, release, retire } from '#lib/server/edits.js'
 import {
-  edgeId, type GraphTraversal, type GraphTraversalSource, type Id,
+  edgeId, noEntries, type GraphTraversal, type GraphTraversalSource, type Id,
 } from '#lib/server/janusgraph.js'
 
 const { statics: __ } = gremlin.process
@@ -49,6 +49,8 @@ export async function relinkSpot(
     .next()
   )
   if(atRoot != null) reservedAt([], atRoot as string)
+  const { value: script } = await source.V(to).values('script').next()
+  if(script != null) throw noEntries(script as string)
   return relink({
     source,
     now,

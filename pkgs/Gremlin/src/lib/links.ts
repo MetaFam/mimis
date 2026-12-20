@@ -8,7 +8,7 @@ export interface Link {
   path: Array<string>
 }
 export type Published = Omit<Link, 'path'>
-/** A published tree: an author’s, or one reached through `/Mïmis/`, with no author. */
+/** A published tree: an author’s, or, with no author, one the path itself leads into. */
 export type Reference = Published | { author?: undefined, device?: string }
 
 const ADDRESS = /^0x[0-9a-f]{40}$/i
@@ -62,7 +62,8 @@ export function siteURL({ author, device, path }: Link, view: View = SPOTS) {
 /**
  * The published reference in a site URL’s query, or under `/Mïmis/`
  * without an author: `null` for the visitor’s own tree, &
- * `'malformed'` for one that can’t be read.
+ * `'malformed'` for one that can’t be read. A device alone is of
+ * whoever a users list on the path leads to, so it needs both.
  */
 export function publishedOf(
   params: Pick<URLSearchParams, 'get' | 'has'>, path: Array<string> = [],
@@ -71,7 +72,8 @@ export function publishedOf(
   const device = params.get('device')
   const system = author == null && path[0]?.normalize('NFC') === SYSTEM
   if(author == null && device == null && !system) return null
-  if(!system && (author == null || !ADDRESS.test(author))) return 'malformed'
+  const led = author == null && device != null && path.length > 1
+  if(!system && !led && (author == null || !ADDRESS.test(author))) return 'malformed'
   if(device != null && !UUID.test(device)) return 'malformed'
   return {
     ...(author == null ? {} : { author: author.toLowerCase() }),

@@ -14,7 +14,7 @@
   import { versions } from '#lib/remotes/versions.remote.js'
   import {
     published as readPublished, publishedVersions,
-    type Conglomeration, type Entries, type Missing, type PublishedListing, type Refused,
+    type Conglomeration, type Entries, type Entry, type Missing, type PublishedListing, type Refused,
   } from '#lib/remotes/published.remote.js'
   import type { Reference } from '#lib/links.js'
   import { dropGenerator, menuOn, navigateOnClick, toHTTP } from '#lib'
@@ -23,6 +23,8 @@
   import { partsOf } from '#lib/search.js'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
   import { shortened } from '#lib/names.js'
+  import Folder from '#assets/folder.svg?url'
+  import People from '#assets/users.svg?url'
   import {
     BEST, CONTENTS, SPOTS, queryOf, screenOf, type View,
   } from '#lib/views.js'
@@ -53,7 +55,8 @@
       onerror: (msg) => onerror(msg),
       placement: async () => {
         const here = await listing({ path })
-        return screenOf(here, view).screen === 'A' ? 'nest' : 'alternative'
+        // Nothing nests in a folder whose entries are computed.
+        return screenOf(here, view).screen === 'A' && !here.script ? 'nest' : 'alternative'
       },
     })
   )
@@ -79,7 +82,7 @@
   const hasVersion = async ({ uuid }: Content, cid: string) => (
     (
       published
-      ? await publishedVersions({ ...published, device: published.device!, path, content: uuid })
+      ? await publishedVersions({ ...published, device: published.device, path, content: uuid })
       : await versions({ path, content: uuid })
     ).some((version) => version.cid === cid)
   )
@@ -244,7 +247,7 @@
   const OWN = 'Its own Contents'
 
   function tileFor(
-    { name, ids: [id], parents: [from], contents, moved, childCount, system }: Child
+    { name, ids: [id], parents: [from], contents, moved, childCount, system, icon, script }: Child
   ) {
     const { best, ...face } = faceOf(contents, name)
     /** Neither moved, changed nor added to. */
@@ -257,6 +260,8 @@
     }
     return {
       ...face,
+      ...(icon ? { src: toHTTP({ cid: icon }) } : {}),
+      ...(script && !best ? { src: People } : {}),
       key: name,
       own: false,
       name,
@@ -266,11 +271,13 @@
       go: enter,
       menu: (fixed ? undefined : menuFor(editable)) as ((evt: MouseEvent) => void) | undefined,
       drag: (fixed ? null : { kind: 'spot', id, from }) as Drag | null,
-      childCount: childCount as number | null,
+      childCount: (system || script ? null : childCount) as number | null,
       moved,
       named: name as string | null,
       moves: true,
       fixed,
+      fallback: (system ? Folder : null) as string | null,
+      nests: script == null,
     }
   }
 
@@ -297,7 +304,51 @@
       named: path.at(-1) ?? null,
       moves: false,
       fixed: published != null,
+      fallback: null,
+      nests: true,
     }
+  }
+
+  type Shown = ReturnType<typeof tileFor>
+
+  /** Where the picture of whoever `at` leads to, in the system’s folder or after a script’s name, is served. */
+  const pictureURL = (at: Array<string>) => (
+    resolve('/api/picture/[...path]', { path: at.map(encodeURIComponent).join('/') })
+  )
+
+  /** An entry in the system’s folder, or one a Program computes: inert, & opened by its name. */
+  function entryTile({ name, contents, icon, by }: Entry & { by?: string }): Shown {
+    const { type, size, choices, src } = faceOf(contents ?? [], name)
+    const at = [...path, name]
+    return {
+      type,
+      size,
+      choices,
+      key: name,
+      own: false,
+      name: shortened(name),
+      label: name,
+      at,
+      href: addressOf(SPOTS, at),
+      go: enter,
+      menu: undefined,
+      drag: null,
+      childCount: null,
+      moved: undefined,
+      named: name,
+      moves: false,
+      fixed: true,
+      src: icon ? toHTTP({ cid: icon }) : contents ? src : pictureURL(by ? [by, name] : at),
+      alt: name,
+      fallback: Folder,
+      nests: false,
+    }
+  }
+
+  // Only the system’s & computed entries fall back, so a file’s broken image still looks broken.
+  const fallBack = (fallback: string | null) => (evt: Event) => {
+    const img = evt.currentTarget as HTMLImageElement
+    if(fallback && img.getAttribute('src') !== fallback) img.src = fallback
   }
 
   /** What dragging an entry moves: a Spot, or a Content, from `from`. */
@@ -333,21 +384,12 @@
       {@const { contents } = here}
       {@const tiles = [
         ...(here.children.length > 0 && contents.length > 0 ? [ownTile(contents, here.own)] : []),
-        ...here.children.map(tileFor),
+        ...here.children.map((child) => (
+          child.by ? entryTile({ name: child.name, by: child.by }) : tileFor(child)
+        )),
       ]}
       {@const shown = screenOf(here, view)}
-      <div class="views" role="group" aria-label="View as">
-        <button
-          title="Icons"
-          aria-pressed={settings.detailsView !== 'table'}
-          onclick={() => layout('icons')}
-        >▦</button>
-        <button
-          title="Table"
-          aria-pressed={settings.detailsView === 'table'}
-          onclick={() => layout('table')}
-        >☰</button>
-      </div>
+      {@render viewButtons()}
       {#if shown.screen === 'E'}
         {@const { uuid } = shown.content}
         <VersionsTable
@@ -382,114 +424,8 @@
             />
           </div>
         {/if}
-      {:else if settings.detailsView === 'table'}
-        <div class="table" data-screen="A">
-          {#if tiles.length > 0}
-            <table class="entries">
-              <thead>
-                <tr>
-                  <th scope="col"><span class="hidden">Icon</span></th>
-                  <th scope="col">Name</th>
-                  <th scope="col">Type</th>
-                  <th class="count" scope="col">Choices</th>
-                  <th class="count" scope="col">Children</th>
-                  <th class="count" scope="col">Size</th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each tiles as {
-                  key, own, name, label, at, href, go, menu, drag, choices, childCount, size,
-                  src, alt, type, moved, named, moves, fixed,
-                } (key)}
-                  {@const { target } = fixed ? { target: inert } : dropGenerator({
-                    path: () => at,
-                    onerror,
-                    placement: () => 'entry',
-                    named,
-                    ...(moves ? {} : { moves }),
-                  })}
-                  <tr
-                    class:own
-                    class:moved
-                    use:target
-                    use:dragAs={drag}
-                    draggable={drag ? 'true' : undefined}
-                    data-kind={drag?.kind}
-                    data-id={drag?.id}
-                    data-from={drag?.from}
-                    {...(menu ? menuOn(menu) : {})}
-                  >
-                    <td class="icon">
-                      {#if src}
-                        <img {src} {alt} draggable="false"/>
-                      {:else}
-                        <span aria-hidden="true">{alt}</span>
-                      {/if}
-                    </td>
-                    <td>
-                      <a
-                        {href}
-                        title={label}
-                        aria-label={own ? label : undefined}
-                        onclick={navigateOnClick({ target: at, set: go, ...(menu ? { menu } : {}) })}
-                      >{name}</a>{#if moved}<b
-                        class="moved-badge"
-                        title="Moved by its owner"
-                      >⚠</b>{/if}</td>
-                    <td class="type">{type ?? 'folder'}</td>
-                    <td class="count">{choices}</td>
-                    <td class="count">{childCount ?? ''}</td>
-                    <td class="count">{size == null ? '' : sizeOf(size)}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          {/if}
-        </div>
       {:else}
-        <ul data-screen="A">
-          {#each tiles as {
-            key, own, name, label, at, href, go, menu, drag, choices, src, alt, moved, named, moves, fixed,
-          } (key)}
-            {@const { target } = fixed ? { target: inert } : dropGenerator({
-              path: () => at,
-              onerror,
-              placement: () => 'entry',
-              named,
-              ...(moves ? {} : { moves }),
-            })}
-            <li
-              class:own
-              class:moved
-              use:target
-              {...(menu ? menuOn(menu) : {})}
-            >
-              <a
-                {href}
-                title={label}
-                aria-label={own ? label : undefined}
-                onclick={navigateOnClick({ target: at, set: go, ...(menu ? { menu } : {}) })}
-              >
-                <img
-                  {src}
-                  {alt}
-                  use:dragAs={drag}
-                  data-kind={drag?.kind}
-                  data-id={drag?.id}
-                  data-from={drag?.from}
-                  draggable={drag ? 'true' : 'false'}
-                />
-                <span class="resource">{name}</span>
-                {#if choices > 1}
-                  <b class="choices" title="{choices} choices">{choices}</b>
-                {/if}
-                {#if moved}
-                  <b class="moved-badge" title="Moved by its owner">⚠</b>
-                {/if}
-              </a>
-            </li>
-          {/each}
-        </ul>
+        {@render arranged(tiles)}
       {/if}
       {#if isPublished(here) && shown.screen === 'A'}
         {@render elsewhere(here.mounts, here.unresolved)}
@@ -546,14 +482,135 @@
     </p>
   {/snippet}
   {#snippet entries({ entries }: Entries)}
-    <ul class="folders" data-screen="A">
-      {#each entries as { name } (name)}
-        {@const short = shortened(name)}
-        <li>
-          <a href={addressOf(SPOTS, [...path, name])} title={short === name ? undefined : name}>{short}/</a>
-        </li>
-      {/each}
-    </ul>
+    {@render viewButtons()}
+    {@render arranged(entries.map(entryTile))}
+  {/snippet}
+  {#snippet viewButtons()}
+    <div class="views" role="group" aria-label="View as">
+      <button
+        title="Icons"
+        aria-pressed={settings.detailsView !== 'table'}
+        onclick={() => layout('icons')}
+      >▦</button>
+      <button
+        title="Table"
+        aria-pressed={settings.detailsView === 'table'}
+        onclick={() => layout('table')}
+      >☰</button>
+    </div>
+  {/snippet}
+  {#snippet arranged(tiles: Array<Shown>)}
+    {#if settings.detailsView === 'table'}
+      <div class="table" data-screen="A">
+        {#if tiles.length > 0}
+          <table class="entries">
+            <thead>
+              <tr>
+                <th scope="col"><span class="hidden">Icon</span></th>
+                <th scope="col">Name</th>
+                <th scope="col">Type</th>
+                <th class="count" scope="col">Choices</th>
+                <th class="count" scope="col">Children</th>
+                <th class="count" scope="col">Size</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each tiles as {
+                key, own, name, label, at, href, go, menu, drag, choices, childCount, size,
+                src, alt, type, moved, named, moves, fixed, fallback, nests,
+              } (key)}
+                {@const { target } = fixed ? { target: inert } : dropGenerator({
+                  path: () => at,
+                  onerror,
+                  placement: () => nests ? 'entry' : 'alternative',
+                  named,
+                  ...(moves ? {} : { moves }),
+                })}
+                <tr
+                  class:own
+                  class:moved
+                  use:target
+                  use:dragAs={drag}
+                  draggable={drag ? 'true' : undefined}
+                  data-kind={drag?.kind}
+                  data-id={drag?.id}
+                  data-from={drag?.from}
+                  {...(menu ? menuOn(menu) : {})}
+                >
+                  <td class="icon">
+                    {#if src}
+                      <img {src} {alt} draggable="false" loading="lazy" onerror={fallBack(fallback)}/>
+                    {:else}
+                      <span aria-hidden="true">{alt}</span>
+                    {/if}
+                  </td>
+                  <td>
+                    <a
+                      {href}
+                      title={label}
+                      aria-label={own ? label : undefined}
+                      onclick={navigateOnClick({ target: at, set: go, ...(menu ? { menu } : {}) })}
+                    >{name}</a>{#if moved}<b
+                      class="moved-badge"
+                      title="Moved by its owner"
+                    >⚠</b>{/if}</td>
+                  <td class="type">{type ?? 'folder'}</td>
+                  <td class="count">{choices}</td>
+                  <td class="count">{childCount ?? ''}</td>
+                  <td class="count">{size == null ? '' : sizeOf(size)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
+      </div>
+    {:else}
+      <ul data-screen="A">
+        {#each tiles as {
+          key, own, name, label, at, href, go, menu, drag, choices, src, alt, moved, named, moves, fixed, fallback, nests,
+        } (key)}
+          {@const { target } = fixed ? { target: inert } : dropGenerator({
+            path: () => at,
+            onerror,
+            placement: () => nests ? 'entry' : 'alternative',
+            named,
+            ...(moves ? {} : { moves }),
+          })}
+          <li
+            class:own
+            class:moved
+            use:target
+            {...(menu ? menuOn(menu) : {})}
+          >
+            <a
+              {href}
+              title={label}
+              aria-label={own ? label : undefined}
+              onclick={navigateOnClick({ target: at, set: go, ...(menu ? { menu } : {}) })}
+            >
+              <img
+                {src}
+                {alt}
+                use:dragAs={drag}
+                data-kind={drag?.kind}
+                data-id={drag?.id}
+                data-from={drag?.from}
+                draggable={drag ? 'true' : 'false'}
+                loading="lazy"
+                onerror={fallBack(fallback)}
+              />
+              <span class="resource">{name}</span>
+              {#if choices > 1}
+                <b class="choices" title="{choices} choices">{choices}</b>
+              {/if}
+              {#if moved}
+                <b class="moved-badge" title="Moved by its owner">⚠</b>
+              {/if}
+            </a>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {/snippet}
   {#snippet conglomeration(result: Conglomeration)}
     {@const { folders, files } = partsOfConglomeration(result)}

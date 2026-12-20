@@ -49,7 +49,7 @@
         <input
           type="text" inputmode="numeric"
           pattern="[0-9]*\.?[0-9]*"
-          bind:value={settings.detailsZoom}
+          bind:value={values.detailsZoom}
         />
       </label>
     </fieldset>
