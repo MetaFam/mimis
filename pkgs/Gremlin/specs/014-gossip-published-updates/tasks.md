@@ -23,6 +23,7 @@
 - [ ] T002 [P] Add `vite.peer.config.ts` (SSR build of `src/peer/main.ts` to `build/peer/`, no SvelteKit plugin) and a `build:peer` script in `package.json`
 - [ ] T003 [P] Add `config/peer/Dockerfile` (Node 24, runs `build/peer/main.js`) and a `mimis-peer` service in `docker-compose.yaml` with env from [contracts/operations.md](contracts/operations.md)
 - [ ] T004 [P] Add a Caddy site in `config/caddy/Caddyfile` that proxies Kubo RPC behind basic auth for the site (checklist CHK017)
+- [ ] T004a Test, then make `getIPFS()` in `src/lib/server/ipfs.ts` send basic auth from private server env `KUBO_USERNAME` and `KUBO_PASSWORD` (`$env/dynamic/private`, never `PUBLIC_`). The browser-side Kubo settings are unrelated and stay as they are (analysis H1).
 - [ ] T005 Extend the server test setup so Vitest can reach a pubsub-enabled Kubo container (`KUBO_API` for tests), and record the recipe in `quickstart.md` Prerequisites
 
 ---
@@ -52,12 +53,15 @@
 
 - [ ] T014 [P] [US1] `src/lib/server/announce.test.ts`:
   - With pubsub up, a subscriber receives a valid `update` after publish, and the Update gets `announcedAt` and `announcedTo`.
+  - With Kubo unreachable, `commitPublish` returns within 1 s of its time with Kubo up, because the announcement isn't awaited (SC-005, analysis M3).
   - With Kubo pubsub down, publish still commits and returns, and `announcedAt` stays absent.
   - `Device.local` is set.
 
   (FR-002, FR-013, SC-005)
 - [ ] T015 [P] [US1] `src/peer/collect.test.ts`, basic path, against real JanusGraph (rolled back) and Kubo:
   - A valid announced Update is recorded with `source: 'gossip'` under its signed author and device, creating the User and Device.
+  - After recording, `headOf` and the published reader on B rebuild the author's tree (analysis M4).
+  - The same CID announced 5 times concurrently is fetched once and recorded once (SC-004, analysis H2).
   - Hints that disagree are ignored.
   - A known CID causes no fetch.
   - Sequence 4 after 5 leaves `headOf` at 5.
@@ -70,7 +74,7 @@
 
 - [ ] T016 [US1] Implement `src/lib/server/announce.ts`: best-effort `pubsub/pub` with a 5 s timeout, then `pubsub/peers` for the count, setting `announcedAt` and `announcedTo`
 - [ ] T017 [US1] Call `announce` from `src/lib/remotes/commitPublish.remote.ts` after the transaction commits, without delaying the response, and set `Device.local` in `src/lib/server/publish.ts`
-- [ ] T018 [US1] Implement the basic path in `src/peer/collect.ts`: decode, look up by `updateByCid`, fetch with a 30 s timeout through `kuboBlocks(client)`, `recordUpdate({ source: 'gossip' })`, with dropped CIDs left unremembered
+- [ ] T018 [US1] Implement the basic path in `src/peer/collect.ts`: decode, skip CIDs already in flight, look up by `updateByCid`, fetch with a 30 s timeout through `kuboBlocks(client)`, `recordUpdate({ source: 'gossip' })`, with dropped CIDs left unremembered
 - [ ] T019 [US1] Wire `collect` into the subscription handler in `src/peer/main.ts`, and log each drop with its reason (checklist CHK008)
 
 **Checkpoint**: Quickstart scenario 1 passes. This is the MVP.
@@ -96,7 +100,9 @@ Ordered before US2 because US2's catch-up reuses these guards.
   - It sends `X-API-KEY` to `/v2/stamps/{scorer}/score/{address}`.
   - A passing result is cached on the User until `expiration_timestamp`.
   - A failing result, HTTP error, or malformed body counts as failing and isn't looked up again for 24 h.
-- [ ] T022 [P] [US3] Extend `src/peer/collect.test.ts` (FR-008, FR-016, FR-017, SC-003, SC-008):
+- [ ] T022 [P] [US3] Extend `src/peer/collect.test.ts` (FR-008, FR-016, FR-017, SC-003, SC-006, SC-008):
+  - While one origin floods 1,000 announcements a minute, an honest Update from another origin is still recorded within 30 s.
+  - An author with a `User` but no recorded Updates is treated as new.
   - Forged, altered, unserved (fake timer), non-Update, malformed, and oversized announcements are dropped, and each is retried on re-announce.
   - A blocked author is dropped before fetch by hint and after verify by signature.
   - A new author with a failing Passport is dropped while a known author still records.
@@ -165,7 +171,7 @@ Ordered before US2 because US2's catch-up reuses these guards.
 
 ### Implementation
 
-- [ ] T036 [US4] Add the heartbeat upsert of `Peer` (`peerId`, `seenAt`, `peers`) to `src/peer/presence.ts`, every 15 s
+- [ ] T036 [US4] Implement the heartbeat upsert of `Peer` (`peerId`, `seenAt`, `peers`) every 15 s in its own `src/peer/heartbeat.ts`, wired from `src/peer/main.ts`, so US4 doesn't wait on US2's `presence.ts` (analysis H3)
 - [ ] T037 [US4] Implement the traversals in `src/lib/server/network.ts` and `src/lib/remotes/network.remote.ts` to pass T034
 - [ ] T038 [US4] Implement `src/routes/network/+page.svelte`, with a link to it from the file browser's menu, to pass T035
 
@@ -190,7 +196,7 @@ Ordered before US2 because US2's catch-up reuses these guards.
 - **US1 (T014–T019)** is the MVP.
 - **US3 (T020–T028)** depends on US1's `collect.ts`.
 - **US2 (T029–T033)** depends on US3's guards, which catch-up entries go through.
-- **US4 (T034–T038)** depends only on Foundational and US1's `announce`. It can run alongside US3 and US2.
+- **US4 (T034–T038)** depends only on Foundational and US1's `announce`, and keeps its heartbeat in its own file. It can run alongside US3 and US2.
 - **Polish (T039–T043)** comes last.
 
 ## Parallel Examples

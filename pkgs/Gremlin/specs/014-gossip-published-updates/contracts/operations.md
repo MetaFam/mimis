@@ -16,7 +16,7 @@ The service exits non-zero if Kubo's pubsub is off or the graph is unreachable a
 
 ## `kubo` service (Compose)
 
-`ipfs/kubo:v0.43` or later. Its init script sets `Pubsub.Enabled true`, publishes swarm port 4001 TCP/UDP, and keeps the RPC off the public internet except behind Caddy with basic auth. The site on Vercel reaches it there with the existing Kubo username and password settings, and `mimis-peer` reaches it directly on the internal network. A deployment that already runs Kubo elsewhere sets the same config there and points `KUBO_API` and the site's `PUBLIC_IPFS_API` at it.
+`ipfs/kubo:v0.43` or later. Its init script sets `Pubsub.Enabled true`, publishes swarm port 4001 TCP/UDP, and keeps the RPC off the public internet except behind Caddy with basic auth. The site on Vercel reaches it there with private server env `KUBO_USERNAME` and `KUBO_PASSWORD`, which `getIPFS()` sends as basic auth, and `mimis-peer` reaches it directly on the internal network. A deployment that already runs Kubo elsewhere sets the same config there and points `KUBO_API` and the site's `PUBLIC_IPFS_API` at it.
 
 ## `scripts/block-author.ts`
 

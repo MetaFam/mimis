@@ -79,6 +79,7 @@ src/peer/
 ├── collect.ts                # announcement path: limits → dedupe → block → fetch → verify → passport → record
 ├── collect.test.ts
 ├── limits.ts                 # sliding windows per origin, Passport lookup budget, fetch queue
+├── heartbeat.ts              # Peer vertex upsert every 15 s
 ├── passport.ts               # Stamps API v2 score lookup, cached on User until expiry / 24 h
 ├── passport.test.ts
 ├── limits.test.ts
