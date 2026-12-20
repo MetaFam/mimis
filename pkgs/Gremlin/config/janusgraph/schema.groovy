@@ -6,13 +6,17 @@
 // the types up front & adds the indexes the server’s traversals can use.
 //
 // The script is run through the Gremlin Server, where `graph` is bound,
-// in one of two modes, chosen by the `mode` binding:
+// in one of three modes, chosen by the `mode` binding:
 //
 // * `define`: makes whatever’s missing. A type that exists is left
 //   alone, as JanusGraph can’t change one, & a mismatch is reported.
+// * `register`: asks again for each `INSTALLED` index to be registered.
+//   JanusGraph asks once, when an index is made, & gives up for good if
+//   a transaction that was open then doesn’t close within a while.
 // * `enable`: moves each index along toward `ENABLED`. An index over keys
-//   that already held data starts `INSTALLED` & needs a reindex, which
-//   runs in the server, in the background. Call it until all are enabled.
+//   that already held data starts `INSTALLED`, & once `REGISTERED` needs a
+//   reindex, which runs in the server, in the background. It never waits,
+//   as the server cuts off long scripts. Call it until all are enabled.
 //
 // It answers with lines of text: `ok …`, `made …`, `warn …`, `index <name>
 // <STATUS>`.
@@ -22,11 +26,9 @@ import org.janusgraph.core.Multiplicity
 import org.janusgraph.core.schema.ConsistencyModifier
 import org.janusgraph.core.schema.SchemaAction
 import org.janusgraph.core.schema.SchemaStatus
-import org.janusgraph.graphdb.database.management.ManagementSystem
 import org.apache.tinkerpop.gremlin.structure.Direction
 import org.apache.tinkerpop.gremlin.structure.Edge
 import org.apache.tinkerpop.gremlin.structure.Vertex
-import java.time.temporal.ChronoUnit
 
 // ─── The schema ────────────────────────────────────────────────────────
 
@@ -237,45 +239,55 @@ def statusOf = { mgmt, spec ->
   mgmt.getRelationIndex(mgmt.getEdgeLabel(spec.label), spec.name).indexStatus
 }
 
-def enable = {
+def indexOf = { mgmt, spec ->
+  spec.containsKey('element')
+  ? mgmt.getGraphIndex(spec.name)
+  : mgmt.getRelationIndex(mgmt.getEdgeLabel(spec.label), spec.name)
+}
+
+def register = {
   dropStaleInstances()
+  def mgmt = graph.openManagement()
+  try {
+    (compositeIndexes + edgeIndexes).each { spec ->
+      if(statusOf(mgmt, spec) == SchemaStatus.INSTALLED) {
+        mgmt.updateIndex(indexOf(mgmt, spec), SchemaAction.REGISTER_INDEX)
+        report << "registering index ${spec.name}"
+      }
+    }
+    mgmt.commit()
+  } catch(err) {
+    mgmt.rollback()
+    throw err
+  }
+}
+
+def enable = {
   (compositeIndexes + edgeIndexes).each { spec ->
     def mgmt = graph.openManagement()
-    def status = statusOf(mgmt, spec)
-    mgmt.rollback()
-
-    if(status == SchemaStatus.INSTALLED) {
-      // Every instance acknowledges it in a moment or two.
-      def waiter = (
-        spec.containsKey('element')
-        ? ManagementSystem.awaitGraphIndexStatus(graph, spec.name)
-        : ManagementSystem.awaitRelationIndexStatus(graph, spec.name, spec.label)
-      )
-      waiter.status(SchemaStatus.REGISTERED).timeout(20, ChronoUnit.SECONDS).call()
-      mgmt = graph.openManagement()
-      status = statusOf(mgmt, spec)
-      mgmt.rollback()
-    }
-
-    if(status == SchemaStatus.REGISTERED) {
-      // The reindex runs on in the server, & enables the index once done.
-      mgmt = graph.openManagement()
-      def index = (
-        spec.containsKey('element')
-        ? mgmt.getGraphIndex(spec.name)
-        : mgmt.getRelationIndex(mgmt.getEdgeLabel(spec.label), spec.name)
-      )
-      mgmt.updateIndex(index, SchemaAction.REINDEX)
+    try {
+      def status = statusOf(mgmt, spec)
+      if(status == SchemaStatus.REGISTERED) {
+        // The reindex runs on in the server, & enables the index once done.
+        def index = indexOf(mgmt, spec)
+        def job = mgmt.getIndexJobStatus(index)
+        if(job == null || job.isDone()) {
+          mgmt.updateIndex(index, SchemaAction.REINDEX)
+        }
+        status = 'REINDEXING'
+      }
       mgmt.commit()
-      status = 'REINDEXING'
+      report << "index ${spec.name} ${status}"
+    } catch(err) {
+      mgmt.rollback()
+      throw err
     }
-
-    report << "index ${spec.name} ${status}"
   }
 }
 
 switch(mode) {
   case 'define': define(); break
+  case 'register': register(); break
   case 'enable': enable(); break
   default: throw new IllegalArgumentException("Unknown mode: ${mode}")
 }

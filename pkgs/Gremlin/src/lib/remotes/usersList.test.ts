@@ -27,6 +27,8 @@ const { current, g } = vi.hoisted(() => ({
     source: undefined as unknown as Source,
     request: new Request('http://localhost/'),
     blocks: undefined as unknown as ReturnType<typeof memoryBlocks>,
+    /** Every remote call made, as a command doesn’t wait on its refreshes. */
+    calls: [] as Array<Promise<unknown>>,
   },
   g: vi.fn(),
 }))
@@ -36,14 +38,15 @@ vi.mock('$app/server', async (importOriginal) => {
   /** As SvelteKit runs one: its argument checked by its schema. */
   const remote = (type: string) => (schema: v.GenericSchema, run: (arg: unknown) => unknown) => (
     Object.assign(
-      (arg: unknown) => Object.assign(
-        (async () => {
+      (arg: unknown) => {
+        const call = (async () => {
           const result = await schema['~standard'].validate(arg)
           if(result.issues) throw error(400, 'Bad Request')
           return run(result.value)
-        })(),
-        { refresh: async () => {} },
-      ),
+        })()
+        current.calls.push(call)
+        return Object.assign(call, { refresh: async () => {} })
+      },
       { __: { type } },
     )
   )
@@ -126,6 +129,8 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  // One still running at the rollback would leave its transaction open for good.
+  await Promise.allSettled(current.calls.splice(0))
   await rollback()
   current.source = undefined as unknown as Source
 })

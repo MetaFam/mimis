@@ -68,6 +68,7 @@ run define | sed 's/^/  /'
 [[ -n "${JANUS_DRY_RUN:-}" ]] && exit 0
 
 echo "🔎 Enabling indexes…"
+run register | sed 's/^/  /'
 deadline=$(( SECONDS + wait_for ))
 while :; do
   lines="$(run enable)"
@@ -85,6 +86,13 @@ while :; do
   if (( SECONDS >= deadline )); then
     sed 's/^/  /' <<< "$lines"
     echo "¡Gave up after ${wait_for}s; run this again to carry on!" >&2
+    if grep -q ' INSTALLED$' <<< "$pending"; then
+      # JanusGraph registers an index only once every transaction that
+      # was open when it was asked to has closed.
+      echo "An INSTALLED index is waiting on open transactions. Those left by" >&2
+      echo "dead sessions never close; this lists them, or ends them with --rollback:" >&2
+      echo "  node --experimental-strip-types scripts/rollback-orphans.ts" >&2
+    fi
     exit 1
   fi
   sed 's/^/  ⏳ /' <<< "$pending"
