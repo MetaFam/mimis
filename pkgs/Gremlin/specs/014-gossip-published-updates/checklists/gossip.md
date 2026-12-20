@@ -13,10 +13,10 @@
 ## Requirement Completeness
 
 - [ ] CHK001 Does the spec state a threat model for the channel, naming who is untrusted (any peer, any announcer, any catch-up responder) and what each could try (forgery, flooding, cap exhaustion, censorship)? [Gap, Constitution I]
-- [ ] CHK002 Is there a limit on how many entries one catch-up reply may make a peer fetch? FR-015 exempts replies from FR-009, so a hostile index of a million bogus CIDs would tie up the fetch queue for hours. [Gap, Spec §FR-015, Research R5]
+- [x] CHK002 Is there a limit on how many entries one catch-up reply may make a peer fetch? FR-015 exempts replies from FR-009, so a hostile index of a million bogus CIDs would tie up the fetch queue for hours. [Gap, Spec §FR-015, Research R5] — Resolved: FR-015 caps one reply per responder per catch-up and 10,000 entries per reply.
 - [ ] CHK003 Are requirements defined for when several peers answer one catch-up with different indexes: are all walked, in what order, and under what combined bound? [Gap, Spec §FR-015]
-- [ ] CHK004 Is the spec's response to new-author cap exhaustion defined? Twenty junk authors an hour would keep every genuine new author out indefinitely. [Gap, Spec §FR-017, SC-008]
-- [ ] CHK005 Are requirements defined for peers that churn identities to dodge the per-origin limits, given that peer IDs cost nothing to make? [Gap, Spec §FR-009, SC-006, Research R7]
+- [x] CHK004 Is the spec's response to new-author cap exhaustion defined? Twenty junk authors an hour would keep every genuine new author out indefinitely. [Gap, Spec §FR-017, SC-008] — Resolved: the hourly cap was replaced by a Human Passport check (FR-017).
+- [x] CHK005 Are requirements defined for peers that churn identities to dodge the per-origin limits, given that peer IDs cost nothing to make? [Gap, Spec §FR-009, SC-006, Research R7] — Partly resolved: identity churn no longer buys graph entry (FR-017); per-origin limits still only protect bandwidth.
 - [ ] CHK006 Does the spec say whether live announcements and catch-up entries share the fetch capacity, and which gets priority, so a large catch-up can't delay SC-001? [Gap, Spec §FR-009, §FR-015]
 - [ ] CHK007 Is it specified whether a blocked author's already-recorded Updates still appear in published links, conglomeration views, and `/network/`? FR-016 keeps the records but says nothing about showing them. [Gap, Spec §FR-016, §FR-010]
 - [ ] CHK008 Are observability requirements defined, covering drop reasons, counts per reason, and cap or rate-limit hits, so an operator can tell attack from outage? quickstart scenario 3 expects drop reasons in a log no requirement asks for. [Gap, Quickstart §3]
@@ -28,14 +28,14 @@
 - [ ] CHK011 Is "the peers it connects to" in FR-015 defined in terms the plan can implement? The plan broadcasts `catch-up` to the whole topic, which isn't the same thing. [Ambiguity, Spec §FR-015, Research R6]
 - [ ] CHK012 Is "when a new peer joins the channel" defined, for example as first sighting since start or as unseen for an hour, and is the spec text consistent with research R6? [Clarity, Spec §FR-015, Research R6]
 - [ ] CHK013 Is "the per-peer rate limit" tied to a stated identity, the origin peer, rather than the relaying neighbor? Gossipsub delivers through relays. [Clarity, Spec §FR-009, Contracts §messages]
-- [ ] CHK014 Is "authors new to its graph" defined for an author whose `User` exists only because the operator blocked them, or because of a sign-in with no Updates? [Ambiguity, Spec §FR-017, Research R8]
+- [ ] CHK014 Is "authors new to its graph" defined for an author whose `User` exists only because the operator blocked them, or because of a sign-in with no Updates? (research R9 says "no Updates yet"; the spec should say so too.) [Ambiguity, Spec §FR-017, Research R8]
 - [ ] CHK015 Is the fetch timeout's scope clear: does the 30 seconds cover the Update block only, or also the blocks verification needs? [Clarity, Spec §FR-008]
 - [ ] CHK016 Is "online" defined with a threshold in the spec, rather than only in the operations contract's 60 seconds? [Clarity, Spec §FR-012, Contracts §operations]
 
 ## Requirement Consistency
 
-- [ ] CHK017 Do the operations contract's "Kubo RPC on the internal network only" and the site's need to reach Kubo RPC from Vercel, to publish blocks and announce, agree? [Conflict, Contracts §operations, Research R3]
-- [ ] CHK018 Are skips by unverified hints consistent with FR-006? Skipping on a hinted blocked author lets a spoofed hint drop an honest Update. That's harmless only while dropped CIDs are never remembered, and the spec should say that dependency. [Consistency, Spec §FR-006, §FR-008, Data Model §lifecycle]
+- [x] CHK017 Do the operations contract's "Kubo RPC on the internal network only" and the site's need to reach Kubo RPC from Vercel, to publish blocks and announce, agree? [Conflict, Contracts §operations, Research R3] — Resolved: Kubo RPC is reachable from the site only behind Caddy basic auth (contracts/operations.md).
+- [x] CHK018 Are skips by unverified hints consistent with FR-006? Skipping on a hinted blocked author lets a spoofed hint drop an honest Update. That's harmless only while dropped CIDs are never remembered, and the spec should say that dependency. [Consistency, Spec §FR-006, §FR-008, Data Model §lifecycle] — Resolved: data-model.md explains why hint skips are safe (dropped messages leave no state; only Passport results are kept per author).
 - [ ] CHK019 Is FR-002's "the deployment's peer MUST announce" consistent with the plan, where the site announces through Kubo and the peer process is uninvolved? [Consistency, Spec §FR-002, Research R3]
 - [ ] CHK020 Does US2's "within one re-announcement interval" wording anywhere still conflict with SC-002's 60 seconds after the catch-up clarification? [Consistency, Spec §US2, SC-002]
 - [ ] CHK021 Are FR and SC numbers in order and free of gaps, given that FR-014 follows FR-018 and SC-008 precedes SC-006? [Consistency, Traceability]
@@ -64,4 +64,4 @@
 ## Notes
 
 - Items checked here mean the requirement text is fixed or the gap is deliberately accepted, with the reason noted inline.
-- CHK002, CHK004, CHK017, and CHK018 look like real defects, not just wording, and are worth settling before `/speckit-tasks`.
+- CHK002, CHK004, CHK017, and CHK018 were real defects, fixed 2026-12-20 along with the switch to Human Passport.

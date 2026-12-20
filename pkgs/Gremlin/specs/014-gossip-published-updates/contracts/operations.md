@@ -8,13 +8,15 @@ Docker Compose service, built from `config/peer/Dockerfile`, running `build/peer
 |---|---|---|
 | `PUBLIC_JANUSGRAPH_URL` | yes | Gremlin endpoint, e.g. `ws://janusgraph:8182/gremlin` |
 | `PUBLIC_JANUSGRAPH_USERNAME`, `PUBLIC_JANUSGRAPH_PASSWORD` | no | as for the site |
+| `PASSPORT_API_KEY`, `PASSPORT_SCORER_ID` | yes | Human Passport Stamps API v2 credentials from the developer portal. The scorer's threshold is the deployment's bar for new authors. |
+| `PASSPORT_LOOKUPS_PER_HOUR` | no | Lookup budget, default 100. |
 | `KUBO_API` | yes | Kubo RPC, e.g. `http://kubo:5001/api/v0`. Kubo must be 0.43 or later with `Pubsub.Enabled: true`. |
 
 The service exits non-zero if Kubo's pubsub is off or the graph is unreachable at start, and Compose restarts it. Once running, a lost graph or Kubo connection is retried with backoff; while it's down, announcements are dropped, not queued.
 
 ## `kubo` service (Compose)
 
-`ipfs/kubo:v0.43` or later. Its init script sets `Pubsub.Enabled true`, publishes swarm port 4001 TCP/UDP, and keeps the RPC on the internal network only. A deployment that already runs Kubo elsewhere sets the same config there and points `KUBO_API` and the site's `PUBLIC_IPFS_API` at it.
+`ipfs/kubo:v0.43` or later. Its init script sets `Pubsub.Enabled true`, publishes swarm port 4001 TCP/UDP, and keeps the RPC off the public internet except behind Caddy with basic auth. The site on Vercel reaches it there with the existing Kubo username and password settings, and `mimis-peer` reaches it directly on the internal network. A deployment that already runs Kubo elsewhere sets the same config there and points `KUBO_API` and the site's `PUBLIC_IPFS_API` at it.
 
 ## `scripts/block-author.ts`
 

@@ -6,7 +6,7 @@
 
 ## Summary
 
-Each deployment's Kubo node joins the gossipsub topic `/mimis/1/updates`. When a publish commits, the site announces the new Update's CID through Kubo RPC. A new always-on `mimis-peer` process subscribes to the topic. It verifies each announced Update with the existing `recordUpdate`, then records it under `Users → User → Device → Updates`, tagged `source: 'gossip'`. It re-announces this deployment's own devices every 5 minutes. When it joins, it sends a catch-up request, and other peers answer with a CID of an MST index of every device's latest Update. Per-origin rate limits, a fetch queue, an operator blocklist on `User.blockedAt`, and an hourly new-author cap keep strangers from flooding the graph. A heartbeat `Peer` vertex feeds a new `/network/` status view. Nothing collected is pinned. See [research.md](research.md).
+Each deployment's Kubo node joins the gossipsub topic `/mimis/1/updates`. When a publish commits, the site announces the new Update's CID through Kubo RPC. A new always-on `mimis-peer` process subscribes to the topic. It verifies each announced Update with the existing `recordUpdate`, then records it under `Users → User → Device → Updates`, tagged `source: 'gossip'`. It re-announces this deployment's own devices every 5 minutes. When it joins, it sends a catch-up request, and other peers answer with a CID of an MST index of every device's latest Update. Per-origin rate limits, a fetch queue, an operator blocklist on `User.blockedAt`, and a Human Passport check on authors new to the graph keep strangers and Sybils from flooding it. A heartbeat `Peer` vertex feeds a new `/network/` status view. Nothing collected is pinned. See [research.md](research.md).
 
 ## Technical Context
 
@@ -24,7 +24,7 @@ Each deployment's Kubo node joins the gossipsub topic `/mimis/1/updates`. When a
 
 **Performance Goals**: Records within 30 s of a publish (SC-001). Catch-up within 60 s of connecting (SC-002). Publish latency unchanged (SC-005).
 
-**Constraints**: Messages at most 1 KiB. 10 `update` and 1 `catch-up` per origin per minute. 8 concurrent fetches, 30 s timeout each. 20 new authors an hour. Re-announce every 5 minutes. The peer must not import `$app/*`.
+**Constraints**: Messages at most 1 KiB. 10 `update` and 1 `catch-up` per origin per minute. 8 concurrent fetches, 30 s timeout each. New authors need a passing Human Passport score (threshold set by the deployment's scorer, 20 by default), with a lookup budget of 100 an hour (Stamps API tier 1 allows 125 per 15 minutes) and a 24-hour recheck for failures. At most 10,000 entries are walked per catch-up reply. Re-announce every 5 minutes. The peer must not import `$app/*`.
 
 **Scale/Scope**: Tens of deployments and up to about 10,000 devices per index. The MST pages itself.
 
@@ -76,9 +76,11 @@ src/lib/
 ├── remotes/network.remote.ts
 src/peer/
 ├── main.ts                   # wiring: env, clients, loops, shutdown
-├── collect.ts                # announcement path: limits → dedupe → block → fetch → verify → cap → record
+├── collect.ts                # announcement path: limits → dedupe → block → fetch → verify → passport → record
 ├── collect.test.ts
-├── limits.ts                 # sliding windows per origin, new-author window, fetch queue
+├── limits.ts                 # sliding windows per origin, Passport lookup budget, fetch queue
+├── passport.ts               # Stamps API v2 score lookup, cached on User until expiry / 24 h
+├── passport.test.ts
 ├── limits.test.ts
 ├── catchup.ts                # index build/pin, catch-up request/answer, index walk
 ├── catchup.test.ts
@@ -104,7 +106,8 @@ package.json                      # + "build:peer"
 Tests are written first and seen to fail (Principle III).
 
 - **Codec** (`gossip.test.ts`): round-trips each kind. Rejects over 1 KiB, wrong `mimis`, unknown kind, extra fields, non-CID `update`, bad address length, negative sequence, and non-CBOR. (FR-003)
-- **Limits** (`limits.test.ts`): the 11th `update` in a minute from one origin is dropped while another origin passes. The window slides. 1 `catch-up` a minute. The fetch queue never exceeds 8. The new-author window caps at 20 and frees after an hour (fake clock). (FR-009, FR-017, SC-006)
+- **Limits** (`limits.test.ts`): the 11th `update` in a minute from one origin is dropped while another origin passes. The window slides. 1 `catch-up` a minute. The fetch queue never exceeds 8. The Passport lookup budget stops at 100 an hour and frees as the window slides (fake clock). (FR-009, FR-017, SC-006)
+- **Passport** (`passport.test.ts`, against a local HTTP stub serving the documented v2 response, since the real API needs a key and network): it sends `X-API-KEY` to `/v2/stamps/{scorer}/score/{address}`. A passing result is cached on the User until `expiration_timestamp`. A failing result or HTTP error isn't looked up again for 24 hours. A malformed response is treated as failing. (FR-017)
 - **Collect** (`collect.test.ts`, real JanusGraph and Kubo):
   - A valid Update is recorded with `source: 'gossip'` under its signed author and device, with User and Device created. (FR-005)
   - Hints that disagree are ignored. (FR-006)
@@ -112,7 +115,7 @@ Tests are written first and seen to fail (Principle III).
   - Forged, altered, unserved (30 s, fake timer), and non-Update CIDs are dropped and retried on re-announce. (FR-008, SC-003)
   - Sequence 4 after 5 leaves `headOf` at 5. (FR-011)
   - A blocked author is dropped before fetch by hint and after verify by signature. (FR-016)
-  - A new author over the cap is deferred, while a known author still records. (FR-017)
+  - A new author without a passing Passport is dropped, a known author still records, and the deployment's own publishers are never looked up. (FR-017, SC-008)
   - Nothing is pinned. (FR-018)
   - No working-tree listing changes. (FR-010)
 - **Announce** (`announce.test.ts`): a publish with Kubo pubsub down still commits and returns. With pubsub up, it sets `announcedAt` and `announcedTo` and the subscriber receives a valid `update`. `Device.local` is set. (FR-002, FR-013, SC-005)

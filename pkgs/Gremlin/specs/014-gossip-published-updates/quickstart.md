@@ -34,7 +34,7 @@ Run the site twice (`pnpm dev --port 5173` against A's env, `--port 5174` agains
    - an `update` with an unserved CID
 
    B records none of them, and its peer log shows one drop reason for each.
-4. **Blocklist and cap (FR-016, FR-017, SC-008)**: On B, run `node scripts/block-author.ts <A's address>`. Publish on A and confirm B records nothing new. Unblock and publish again, and it's recorded. For the cap, run `node scripts/gossip-flood.ts 25` against B (25 fresh keys) and confirm exactly 20 new `User`s within the hour.
+4. **Blocklist and Passport (FR-016, FR-017, SC-008)**: On B, run `node scripts/block-author.ts <A's address>`. Publish on A and confirm B records nothing new. Unblock and publish again, and it's recorded. For Passport, give B a scorer key, publish on A as an address with a passing Passport, and confirm B records it. Then run `node scripts/gossip-flood.ts 25` against B (25 fresh keys with no Passport) and confirm no new `User`s and at most 25 lookups.
 5. **Offline peer (FR-013, SC-005)**: Stop A's `mimis-peer` and `kubo`. Publishing on A still succeeds in the usual time, and `/network/` says the peer is offline.
 
 ## Expected automated runs
