@@ -8,11 +8,17 @@
 
 **Input**: User description: "allow broadcast of the most recent published version of the database via libp2p gossipsub & allow for the collection from gossipsub to be saved in the appropriate place in the users graph according to the username and device id."
 
+## Clarifications
+
+### Session 2026-12-20
+
+- Q: Which peers join gossipsub to announce and collect Updates? → A: An always-on, server-side peer for each Mïmis deployment, running beside its graph and storage node. Publishing announces through it, and it collects into that deployment's graph. Browsers don't join the channel.
+
 ## Context
 
 A device's published state is named by the address of its latest signed Update (003, 010). Today that address only travels by hand: someone copies it and pastes it into "Record Update", which verifies it and records it under `Users` → `User` (author's Ethereum address) → `Device` (device id) → `Updates`. Published links and conglomeration views (011) are rebuilt from the latest Update recorded for a device, so an author nobody has pasted in yet is invisible.
 
-This feature puts those addresses on a shared peer-to-peer broadcast channel. Every running Mïmis peer announces the latest Update of each device it publishes from, and every peer listening collects announcements, verifies them, and records them in the same place "Record Update" does. Nobody has to be told an address for an author's published tree to show up.
+This feature puts those addresses on a shared peer-to-peer broadcast channel. Each Mïmis deployment runs one always-on peer beside its graph and storage node. That peer announces the latest Update of each device that publishes through the deployment, and collects announcements from every other peer, verifying them and recording them in the same place "Record Update" does. Browsers never join the channel; they see its effects through the graph. Nobody has to be told an address for an author's published tree to show up.
 
 "Username" in the request is read as the author's Ethereum address, which is the only user identity Mïmis has (Constitution Principle I). The device id is the one the Update signs.
 
@@ -20,24 +26,24 @@ This feature puts those addresses on a shared peer-to-peer broadcast channel. Ev
 
 ### User Story 1 - Others see my publish without being told (Priority: P1)
 
-An author publishes from their laptop. Without copying or sending anything, a second person with Mïmis open elsewhere can open the author's published link (`mïmis://<address>@<device>/…`) and see the tree the author just published.
+An author publishes through one Mïmis deployment. Without copying or sending anything, a second person using another deployment can open the author's published link (`mïmis://<address>@<device>/…`) and see the tree the author just published.
 
 **Why this priority**: It's the whole point: publishing becomes sharing. Broadcasting without collecting, or the reverse, delivers nothing on its own, so this story covers one announcement end to end.
 
-**Independent Test**: Run two peers with separate graphs. Publish `/docs/a.txt` from peer A as `0xA11…`, device `D1`. Within the target time, peer B has the Update recorded under `User` `0xA11…` → `Device` `D1` → `Updates`, and B's published link for `/docs/a.txt` shows the file.
+**Independent Test**: Run two deployments, A and B, each with its own peer and graph. Publish `/docs/a.txt` through A as `0xA11…`, device `D1`. Within the target time, peer B has the Update recorded under `User` `0xA11…` → `Device` `D1` → `Updates`, and B's published link for `/docs/a.txt` shows the file.
 
 **Acceptance Scenarios**:
 
-1. **Given** peers A and B are both running and connected, **When** `0xA11…` publishes Update sequence 1 from `D1` on A, **Then** A announces its address, and B records it under `0xA11…` → `D1` with its sequence and address, creating the `User` and `Device` if B had neither.
+1. **Given** the peers of deployments A and B are both running and connected, **When** `0xA11…` publishes Update sequence 1 from `D1` through A, **Then** A's peer announces its address, and B records it under `0xA11…` → `D1` with its sequence and address, creating the `User` and `Device` if B had neither.
 2. **Given** B has recorded `D1`'s sequence 1, **When** `D1` publishes sequence 2, **Then** B records sequence 2, and B's published view of `D1` shows sequence 2's tree.
 3. **Given** the announcement reaches B, **When** B records it, **Then** no listing in any of B's own users' working trees changes, and nothing from `0xA11…`'s tree is merged into them.
-4. **Given** A publishes while no other peer is reachable, **When** the publish completes, **Then** it succeeds exactly as it does today, and the announcement is not reported as a failure of the publish.
+4. **Given** `0xA11…` publishes through A while A's peer is down or no other peer is reachable, **When** the publish completes, **Then** it succeeds exactly as it does today, and the announcement is not reported as a failure of the publish.
 
 ---
 
 ### User Story 2 - Peers that join later catch up (Priority: P2)
 
-The broadcast channel keeps no history, so a peer that was offline when an author published would never hear of it. Running peers therefore re-announce the latest Update of each device they publish from at a regular interval and when another peer joins, so a peer that starts later still collects them.
+The broadcast channel keeps no history, so a peer that was offline when an author published would never hear of it. Each peer therefore re-announces the latest Update of each device that published through its deployment, at a regular interval and when another peer joins, so a peer that starts later still collects them.
 
 **Why this priority**: Without it, only peers online at the instant of a publish ever learn about it, which for a small network means almost nobody. It depends on Story 1's announcement and collection.
 
@@ -48,7 +54,7 @@ The broadcast channel keeps no history, so a peer that was offline when an autho
 1. **Given** `D1` published sequence 5 while B was offline, **When** B comes online and connects to A, **Then** B records sequence 5 within one re-announcement interval.
 2. **Given** a peer re-announces an Update B already recorded, **When** B receives it, **Then** B records nothing new and does not fetch the Update again.
 3. **Given** a device's announcements of sequence 5 and then 4 arrive at B in that order, **When** B processes them, **Then** both are recorded, and sequence 5 stays the device's latest.
-4. **Given** A's graph has recorded Updates from several of its own users' devices, **When** A re-announces, **Then** it announces only the latest Update of each device that published from A, not every Update it holds.
+4. **Given** A's graph has recorded several Updates from each device that published through A, **When** A's peer re-announces, **Then** it announces only the latest Update of each such device, not every Update it holds.
 
 ---
 
@@ -72,7 +78,7 @@ Anyone can put anything on the broadcast channel. A peer collecting from it reco
 
 ### User Story 4 - See what the network has brought in (Priority: P3)
 
-A signed-in user can see that collection is working: whether their peer is connected to the broadcast channel, how many peers it hears, and the most recently collected Updates, each with its author, device, sequence, and when it arrived. From any of them they can open that device's published view.
+A signed-in user can see that collection is working: whether their deployment's peer is connected to the broadcast channel, how many peers it hears, and the most recently collected Updates, each with its author, device, sequence, and when it arrived. From any of them they can open that device's published view.
 
 **Why this priority**: It's how a user confirms their publish went out and finds authors they didn't know about, but Stories 1–3 work without it.
 
@@ -82,7 +88,7 @@ A signed-in user can see that collection is working: whether their peer is conne
 
 1. **Given** B has collected Updates, **When** the user opens network status, **Then** they see the newest collected Updates first, each with author, device, sequence, and arrival time, and choosing one opens its published view.
 2. **Given** the user just published, **When** they open network status, **Then** they see that the Update was announced and how many peers the channel had at that moment.
-3. **Given** the peer can't join the channel, **When** the user opens network status, **Then** it says plainly that the peer is offline, and publishing still works.
+3. **Given** the deployment's peer is down or can't join the channel, **When** the user opens network status, **Then** it says plainly that the peer is offline, and publishing still works.
 
 ---
 
@@ -91,23 +97,24 @@ A signed-in user can see that collection is working: whether their peer is conne
 - The same Update arrives from several peers at once: it is fetched and recorded once.
 - Two devices of the same author announce at the same time: each is recorded under its own `Device`.
 - An announcement arrives for an author or device the peer has never seen: the `User` and `Device` are created, as "Record Update" does.
-- An author's device publishes from more than one open session (two tabs): both may announce, and the duplicate is ignored by every collector.
+- An author's device publishes through two deployments: both peers may announce the same Update, and the duplicate is ignored by every collector.
 - A peer announces an Update the network already knows but with an altered comment or creation time: the signature still verifies, and it's treated as the Update already recorded (003 FR-026).
 - An announcement names an older Update than the device's latest one a collector holds: it is recorded if new, and doesn't change which Update is latest.
 - The channel is reachable but the storage nodes holding an Update aren't: the announcement is dropped after the fetch limit and retried when announced again.
 - A collector's graph is unreachable: announcements are dropped, not queued without bound, and collection resumes when the graph returns.
 - The broadcast channel's name changes between app versions: peers on different names don't hear each other, and that's an accepted break, not corruption.
-- A user signs out: their peer keeps re-announcing devices' latest Updates only while a session that published from that device is open.
+- The deployment's peer restarts: it rebuilds the set of devices to re-announce from its graph, so nothing has to be published again for re-announcing to resume.
+- An Update is published while the deployment's peer is down: the peer announces that device's latest Update once it is back, through re-announcing.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: The system MUST join one shared, public Mïmis broadcast channel whenever the app is running, signed in or not.
-- **FR-002**: When a publish completes (003 FR-012), the publishing peer MUST announce the new Update's address on the channel. A failed or missing announcement MUST NOT fail or undo the publish.
+- **FR-001**: Each Mïmis deployment MUST run one always-on peer, beside its graph and storage node, that stays joined to one shared, public Mïmis broadcast channel. Browsers MUST NOT need to join the channel.
+- **FR-002**: When a publish completes (003 FR-012), the deployment's peer MUST announce the new Update's address on the channel. A failed or missing announcement MUST NOT fail or undo the publish.
 - **FR-003**: An announcement MUST carry the Update's address and, as unverified hints, its author's address, device id, and sequence, and nothing else. It MUST be small enough for a single channel message, at most 1 KiB.
-- **FR-004**: Each running peer MUST re-announce the latest Update of every device that has published from it, at a fixed interval of at most 5 minutes and whenever a new peer joins the channel.
-- **FR-005**: Each running peer MUST collect announcements from the channel: fetch the Update by address, verify it as "Record Update" does (010 FR-002, FR-012), and record it under `Users` → `User` (the Update's signed author) → `Device` (its signed device id) → `Updates`, with its sequence and address, creating the `User` and `Device` when missing.
+- **FR-004**: Each peer MUST re-announce the latest Update of every device that has published through its deployment, as its graph records them, at a fixed interval of at most 5 minutes and whenever a new peer joins the channel.
+- **FR-005**: Each peer MUST collect announcements from the channel: fetch the Update by address, verify it as "Record Update" does (010 FR-002, FR-012), and record it under `Users` → `User` (the Update's signed author) → `Device` (its signed device id) → `Updates`, with its sequence and address, creating the `User` and `Device` when missing.
 - **FR-006**: The author and device an Update is recorded under MUST come from the verified Update alone. Hints in the announcement MAY be used to skip work (such as an Update already recorded) but MUST NOT decide where anything is recorded.
 - **FR-007**: An Update already recorded MUST NOT be fetched or recorded again. Copies differing only in unsigned fields are the same Update (003 FR-026).
 - **FR-008**: An announcement MUST be discarded without being recorded when it is malformed, over the size limit, names something that isn't a valid Update, names an Update whose signature doesn't recover its signed author, or can't be fetched within 30 seconds. A discarded address MUST be tried again if announced again later.
@@ -115,14 +122,14 @@ A signed-in user can see that collection is working: whether their peer is conne
 - **FR-010**: Recording a collected Update MUST NOT change any working tree or merge the collected tree into the browsable graph (003 FR-025). It MUST make the Update available to published links and conglomeration views (011 FR-011, FR-021), so a device's latest recorded sequence is what they show.
 - **FR-011**: Recording older sequences after newer ones MUST NOT change which Update is a device's latest.
 - **FR-012**: The system MUST show signed-in users the channel status (online or offline and the number of peers), whether and when each of their own Updates was announced, and the most recently collected Updates with author, device, sequence, and arrival time, each linking to its published view.
-- **FR-013**: The app MUST keep working when the channel can't be joined: browsing, editing, publishing, and "Record Update" behave as they do today, and the status says the peer is offline.
+- **FR-013**: The app MUST keep working when the deployment's peer is down or can't join the channel: browsing, editing, publishing, and "Record Update" behave as they do today, and the status says the peer is offline.
 - **FR-014**: Only Update addresses MUST ever be sent on the channel: no session data, unpublished changes, or anything not already public.
 
 ### Key Entities
 
 - **Broadcast channel**: The one public, peer-to-peer topic every Mïmis peer joins. It holds no history; peers that aren't listening miss what's sent.
 - **Announcement**: A message on the channel naming one Update's address, with unverified hints of its author, device, and sequence.
-- **Peer**: One running Mïmis app instance taking part in the channel. It announces for the devices that publish from it and collects for its graph.
+- **Peer**: The one always-on process per Mïmis deployment that takes part in the channel, beside the deployment's graph and storage node. It announces for the devices that publish through the deployment and collects into its graph.
 - **Collected Update**: An Update recorded because of an announcement, under its verified author's `User` and its `Device`, exactly like one recorded through "Record Update", plus the time it arrived.
 - **Device's latest Update**: The recorded Update with the highest sequence for a device, which published views rebuild from.
 
@@ -140,7 +147,7 @@ A signed-in user can see that collection is working: whether their peer is conne
 
 ## Assumptions
 
-- The broadcast channel is libp2p gossipsub, as the request names. The plan decides where peers run (the browser app, a storage node's pubsub, or both) and how they find each other.
+- The broadcast channel is libp2p gossipsub, as the request names. Peers run server-side, beside each deployment's graph and storage node; the plan decides how (for example, through the storage node's own pubsub) and how peers find each other.
 - "Username" means the author's Ethereum address. There is no other name for a user, and none is added here.
 - "The appropriate place in the user's graph" is where "Record Update" already records: `Users` → `User` (address) → `Device` (device id) → `Updates`. Importing a collected tree into the browsable graph or merging trees stays out of scope, as in 003 and 011.
 - "The most recent published version of the database" means each device's latest Update address. Only addresses travel on the channel; Updates and their versions are fetched from public storage as today.
