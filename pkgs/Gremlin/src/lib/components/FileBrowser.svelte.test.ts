@@ -776,7 +776,7 @@ describe('the own-Contents entry (US1)', () => {
     [...document.querySelectorAll('[data-screen="A"] > li, [data-screen="A"] tbody tr')]
   )
   const names = () => (
-    entries().map((entry) => entry.querySelector('.resource, td > a')!.textContent!.trim())
+    entries().map((entry) => entry.querySelector('.resource, td:not(.icon) > a')!.textContent!.trim())
   )
 
   afterEach(() => {
@@ -1067,6 +1067,27 @@ describe('landing screens (US1)', () => {
     document.querySelector<HTMLButtonElement>('.views button[title="Table"]')!.click()
     await vi.waitFor(() => expect(document.querySelector('.table[data-screen="A"]')).not.toBeNull())
     await open('docs')
+    await vi.waitFor(() => (
+      expect(document.querySelector('.table[data-screen="A"] table.entries')?.textContent).toContain('notes')
+    ))
+  })
+
+  it('opens a row’s Spot from its icon too, by the same link as its name', async () => {
+    await render(FileBrowser, { props: { path: ['image'] } })
+    await vi.waitFor(() => expect(document.querySelector('.views')).not.toBeNull())
+    document.querySelector<HTMLButtonElement>('.views button[title="Table"]')!.click()
+    const row = await vi.waitFor(() => {
+      const found = [...document.querySelectorAll('table.entries tbody tr')]
+      .find((tr) => tr.querySelector('td:nth-of-type(2)')?.textContent === 'docs')
+      expect(found).toBeDefined()
+      return found!
+    })
+    const icon = row.querySelector<HTMLAnchorElement>('td.icon a')!
+    const name = row.querySelector<HTMLAnchorElement>('td:nth-of-type(2) a')!
+    expect(icon.getAttribute('href')).toBe(name.getAttribute('href'))
+    expect(icon.getAttribute('aria-hidden')).toBe('true')
+    expect(icon.tabIndex).toBe(-1)
+    icon.click()
     await vi.waitFor(() => (
       expect(document.querySelector('.table[data-screen="A"] table.entries')?.textContent).toContain('notes')
     ))
@@ -1692,7 +1713,8 @@ describe('a script’s entries (017 US1)', () => {
       expect(rows).toHaveLength(1)
       return rows[0]
     })
-    const link = row.querySelector<HTMLAnchorElement>('a')!
+    // A row’s icon links too: its name’s is the one after.
+    const link = row.querySelector<HTMLAnchorElement>('li > a, td:not(.icon) > a')!
     return {
       row, link, img: row.querySelector('img')!,
       text: (row.querySelector('.resource') ?? link).textContent!.trim(),

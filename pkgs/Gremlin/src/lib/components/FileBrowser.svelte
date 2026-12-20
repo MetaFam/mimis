@@ -537,11 +537,21 @@
                   {...(menu ? menuOn(menu) : {})}
                 >
                   <td class="icon">
-                    {#if src}
-                      <img {src} {alt} draggable="false" loading="lazy" onerror={fallBack(fallback)}/>
-                    {:else}
-                      <span aria-hidden="true">{alt}</span>
-                    {/if}
+                    <!-- The name’s link, again: hidden from assistive tech & out of the tab order, as it adds nothing. -->
+                    <a
+                      {href}
+                      title={label}
+                      aria-hidden="true"
+                      tabindex="-1"
+                      draggable="false"
+                      onclick={navigateOnClick({ target: at, set: go, ...(menu ? { menu } : {}) })}
+                    >
+                      {#if src}
+                        <img {src} {alt} draggable="false" loading="lazy" onerror={fallBack(fallback)}/>
+                      {:else}
+                        <span>{alt}</span>
+                      {/if}
+                    </a>
                   </td>
                   <td>
                     <a
