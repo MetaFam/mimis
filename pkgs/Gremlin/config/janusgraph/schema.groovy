@@ -19,6 +19,7 @@
 
 import org.janusgraph.core.Cardinality
 import org.janusgraph.core.Multiplicity
+import org.janusgraph.core.schema.ConsistencyModifier
 import org.janusgraph.core.schema.SchemaAction
 import org.janusgraph.core.schema.SchemaStatus
 import org.janusgraph.graphdb.database.management.ManagementSystem
@@ -79,12 +80,16 @@ def propertyKeys = [
   head: String,       // an Update’s MST root CID
   sequence: Integer,  // an Update’s place in its Device’s log
   digest: String,     // a received Update’s hash
+  root: String,       // `Users` on the one Users root, so it can be found
 ]
 
-// Global indexes, which find a vertex from nothing. Only the exact match
-// `V().has('User', 'address', a)`, which signing in, publishing, & every
-// published view start from, is one today.
+// Global indexes, which find a vertex from nothing: the `Users` root,
+// which `mergeDevice` merges on every sign-in & publish, & a User by
+// `address`, which signing in, publishing, & every published view start
+// from. JanusGraph can’t index a label alone, hence the root’s `root`.
+// `unique` locks, so two first sign-ins can’t make two roots.
 def compositeIndexes = [
+  [name: 'usersRoot', element: Vertex, keys: ['root'], label: 'Users', unique: true],
   [name: 'userByAddress', element: Vertex, keys: ['address'], label: 'User'],
 ]
 
@@ -107,6 +112,29 @@ def mode = binding.hasVariable('mode') ? mode : 'define'
 
 // An open transaction in this thread would hold the index back.
 graph.tx().rollback()
+
+// A root made before it had a `root` gets one, or the app, which matches
+// on it, would make a second. This scans, but only until it’s keyed.
+def keyUsersRoot = {
+  def g = graph.traversal()
+  if(g.V().has('Users', 'root', 'Users').hasNext()) {
+    report << "ok Users root"
+  } else {
+    def roots = g.V().hasLabel('Users').order().by(
+      __.coalesce(__.values('createdAt'), __.constant(''))
+    ).toList()
+    if(roots) {
+      g.V(roots[0]).property('root', 'Users').iterate()
+      report << "made Users root key on ${roots[0].id()}"
+      if(roots.size() > 1) {
+        report << "warn ${roots.size()} Users vertices; keyed the oldest, ${roots[0].id()}"
+      }
+    } else {
+      report << "ok no Users root yet"
+    }
+  }
+  graph.tx().commit()
+}
 
 def define = {
   def mgmt = graph.openManagement()
@@ -159,7 +187,9 @@ def define = {
         def builder = mgmt.buildIndex(spec.name, spec.element)
         spec.keys.each { builder.addKey(mgmt.getPropertyKey(it)) }
         if(spec.label) builder.indexOnly(mgmt.getVertexLabel(spec.label))
-        builder.buildCompositeIndex()
+        if(spec.unique) builder.unique()
+        def index = builder.buildCompositeIndex()
+        if(spec.unique) mgmt.setConsistency(index, ConsistencyModifier.LOCK)
         report << "made index ${spec.name}"
       }
     }
@@ -178,6 +208,7 @@ def define = {
     mgmt.rollback()
     throw err
   }
+  keyUsersRoot()
 }
 
 // Instances that died without closing stay registered, & an index waits

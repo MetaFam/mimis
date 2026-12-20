@@ -92,6 +92,16 @@ export async function inTransaction<T>(
 }
 
 /**
+ * What `mergeV` matches the one `Users` root by. JanusGraph can’t index
+ * a label alone, so the `root` key, under the `usersRoot` index, is what
+ * keeps this from reading every vertex. A fresh `Map` each time, as
+ * `mergeV` is handed it to keep.
+ */
+export const usersRoot = () => (
+  new Map<unknown, string>([[T.label, 'Users'], ['root', 'Users']])
+)
+
+/**
  * `Users` → `User{address}` → `Device{uuid: device}` → `Updates`,
  * merged, so each author’s Device is recorded once however often its
  * Updates arrive. The `Updates` id.
@@ -107,7 +117,7 @@ export async function mergeDevice(
 ) {
   const { value } = await (
     source
-    .mergeV(new Map([[T.label, 'Users']]))
+    .mergeV(usersRoot())
     .option(Merge.onCreate, { createdAt })
     .as('users')
 

@@ -11,9 +11,9 @@ import type { Blocks } from '#lib/server/blocks.js'
 import { entriesOf, treeOf, type Fields } from '#lib/server/changes.js'
 import { hold } from '#lib/server/edits.js'
 import { byKey, type Content, type Tree as Snapshot } from '#lib/server/rebuild.js'
-import { edgeAt, edgeId, g, ownersOf, writeAll } from '#lib/server/janusgraph.js'
+import { edgeAt, edgeId, g, ownersOf, usersRoot, writeAll } from '#lib/server/janusgraph.js'
 
-const { statics: __, merge: Merge, t: T } = gremlin.process
+const { statics: __, merge: Merge } = gremlin.process
 type GraphTraversalSource = (
   InstanceType<typeof gremlin.process.GraphTraversalSource>
 )
@@ -245,7 +245,7 @@ export async function seedUser(
   const createdAt = new Date().toISOString()
   const { value } = await (
     source
-    .mergeV(new Map([[T.label, 'Users']]))
+    .mergeV(usersRoot())
     .option(Merge.onCreate, { createdAt })
     .as('users')
     .addV('User')
