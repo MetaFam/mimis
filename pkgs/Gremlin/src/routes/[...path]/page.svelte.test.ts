@@ -12,7 +12,7 @@ const { listing, searchSpots, receiveUpdate, moved, published, myDevice, pending
   changes,
   pending: vi.fn(() => {
     const now = { staged: spots(changes.staged), unstaged: spots(changes.unstaged) }
-    return Object.assign(Promise.resolve(now), { refresh: vi.fn() })
+    return Object.assign(Promise.resolve(now), { refresh: vi.fn(async () => {}) })
   }),
   state: { page: { params: { path: 'a' }, url: new URL('http://localhost/a/') } },
   published: vi.fn<(where: { author: string, device?: string, path: Array<string> }) => Promise<unknown>>(() => Promise.resolve({
@@ -253,12 +253,33 @@ describe('the actions menu', () => {
     }
   })
 
-  it('asks again what’s pending each time it opens', async () => {
-    pending.mockClear()
-    document.querySelector<HTMLElement>('#actions')!.showPopover()
-    await vi.waitFor(() => expect(pending.mock.results.some(
-      ({ value }) => value.refresh.mock.calls.length > 0,
-    )).toBe(true))
+  it('offers “Publish…” once entries are added after the page loads', async () => {
+    document.body.innerHTML = ''
+    Object.assign(changes, { staged: 0, unstaged: 0 })
+    try {
+      await render(Page)
+      await vi.waitFor(() => expect(item('Publish…')!.disabled).toBe(true))
+      changes.unstaged = 1
+      document.querySelector<HTMLElement>('#actions')!.showPopover()
+      await vi.waitFor(() => expect(item('Publish…')!.disabled).toBe(false))
+    } finally {
+      Object.assign(changes, { staged: 1, unstaged: 0 })
+    }
+  })
+
+  it('offers “Publish…” when what’s pending can’t be read', async () => {
+    document.body.innerHTML = ''
+    pending.mockImplementationOnce(() => Object.assign(
+      Promise.reject(new Error('Pending: down')), { refresh: vi.fn(async () => {}) },
+    ))
+    Object.assign(changes, { staged: 0, unstaged: 0 })
+    try {
+      await render(Page)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(item('Publish…')!.disabled).toBe(false)
+    } finally {
+      Object.assign(changes, { staged: 1, unstaged: 0 })
+    }
   })
 
   it('disables “Publish…” without a session', async () => {

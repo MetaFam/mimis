@@ -124,15 +124,21 @@
     signedInAs = now
   })
 
-  /** Whether the session user has changes to publish, assumed when unknown. */
-  async function unpublished() {
+  /** Whether the session user has changes to publish, `null` when unknown. */
+  let unpublished = $state<boolean | null>(null)
+  async function checkPending() {
     try {
-      const { staged, unstaged } = await pending()
-      return staged.length + unstaged.length > 0
+      const query = pending()
+      await query.refresh()
+      const { staged, unstaged } = await query
+      unpublished = staged.length + unstaged.length > 0
     } catch {
-      return true
+      unpublished = null
     }
   }
+  $effect(() => {
+    if(whoAmI) void checkPending()
+  })
 
   /** The signed-in author’s link to `path`, if it’s in what they’ve published (FR-017). */
   async function linkTo(author: string, path: Array<string>) {
@@ -223,7 +229,7 @@
       class="popover"
       popover
       ontoggle={(evt) => {
-        if(whoAmI && evt.newState === 'open') void pending().refresh()
+        if(whoAmI && evt.newState === 'open') void checkPending()
       }}
     >
       <ul>
@@ -256,7 +262,7 @@
           Copy Editor Token
         </button></li>
         <li><button
-          disabled={!whoAmI || !(await unpublished())}
+          disabled={!whoAmI || unpublished === false}
           commandfor="publish"
           command="show-modal"
         >
