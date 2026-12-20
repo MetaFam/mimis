@@ -37,6 +37,8 @@ const collect = collector({
 // Kubo signs by default, so `from` names the peer that wrote the message.
 const handle = async (message: PubsubMessage) => {
   const from = message.type === 'signed' ? message.from.toString() : null
+  // Collecting can wait out the 30 s block timeout, so arrival is logged first.
+  log({ received: topic, from, bytes: message.data.byteLength })
   log({ from, ...await collect(message.data) })
 }
 
