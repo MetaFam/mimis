@@ -2,11 +2,10 @@ import * as v from 'valibot'
 import { CID } from 'multiformats/cid'
 import { command } from '$app/server'
 import { announce } from '#lib/server/announce.js'
-import { getSessionAddress } from '#lib/server/auth.js'
 import { kuboBlocks } from '#lib/server/blocks.js'
 import { rethrow } from '#lib/server/errors.js'
 import { getIPFS } from '#lib/server/ipfs.js'
-import { g } from '#lib/server/janusgraph.js'
+import { g, ownAddress } from '#lib/server/janusgraph.js'
 import { commitInTransaction } from '#lib/server/publish.js'
 import { pending } from './pending.remote'
 
@@ -18,7 +17,7 @@ const CommitSchema = v.object({
 /** Stores & pins the signed Update, & marks what it published. */
 export const commitPublish = command(CommitSchema, async ({ plan, signature }) => {
   try {
-    const address = (await getSessionAddress({ throw: true }))!
+    const address = (await ownAddress({ throw: true }))!
     const now = new Date().toISOString()
     const result = await commitInTransaction({
       tx: g().tx(), blocks: kuboBlocks(), address, plan, signature, now,

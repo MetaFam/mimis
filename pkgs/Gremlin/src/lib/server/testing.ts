@@ -2,14 +2,19 @@ import gremlin from 'gremlin'
 import * as dagCBOR from '@ipld/dag-cbor'
 import { v7 as uuidV7 } from 'uuid'
 import { CID } from 'multiformats/cid'
+import { hexToBytes } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import settings from '#lib/settings.svelte.js'
 import { splitName, typeForName } from '#lib/mimetypes.js'
 import { rank } from '#lib/rank.js'
-import { cidFor, MAX_BLOCK } from '#lib/updates.js'
+import { build } from '#lib/mst.js'
+import {
+  cidFor, encodeContent, encodeSpot, encodeUpdate, MAX_BLOCK, typedDataFor, type Holding, type Signed,
+} from '#lib/updates.js'
 import type { Blocks } from '#lib/server/blocks.js'
 import { entriesOf, treeOf, type Fields } from '#lib/server/changes.js'
 import { hold } from '#lib/server/edits.js'
+import { recordUpdate } from '#lib/server/received.js'
 import { byKey, type Content, type Tree as Snapshot } from '#lib/server/rebuild.js'
 import { edgeAt, edgeId, g, ownersOf, usersRoot, writeAll } from '#lib/server/janusgraph.js'
 
@@ -372,6 +377,71 @@ export async function reachable(
 
 export const testAccount = () => privateKeyToAccount(generatePrivateKey())
 
+/** A published tree: a string is a file’s CID, in a Spot holding one text Content. */
+export interface PublishedTree { [name: string]: PublishedTree | string }
+
+/**
+ * Records `tree` as `account`’s first Update from a new Device, as
+ * another site would send it, with `contents`, best first, on its
+ * root. The Device’s uuid.
+ */
+export async function publishTree(
+  { source, blocks, account, tree, contents = [] }:
+  {
+    source: GraphTraversalSource
+    blocks: Blocks
+    account: ReturnType<typeof testAccount>
+    tree: PublishedTree
+    contents?: Array<{ cid: string, type: string }>
+  },
+) {
+  const put = async (links: Array<{ bytes: Uint8Array, cid: CID }>) => {
+    for(const { bytes } of links) await blocks.put(bytes)
+    return links.at(-1)!.cid
+  }
+  const held = async (leaves: Array<{ cid: string, type: string }>) => {
+    const holdings: Array<Holding> = []
+    for(const { cid, type } of leaves) {
+      const uuid = uuidV7()
+      const target = await put(await encodeContent({
+        uuid, blobs: [{ uuid: uuidV7(), cid: CID.parse(cid), size: 1, type }],
+      }))
+      const after = holdings.at(-1)?.uuid
+      holdings.push({ uuid, type, ...(after ? { after } : {}), target })
+    }
+    return holdings
+  }
+  const encodeTree = async (uuid: string, tree: PublishedTree, root = false): Promise<CID> => {
+    const contains = []
+    for(const [path, sub] of Object.entries(tree)) {
+      const child = uuidV7()
+      let target: CID
+      if(typeof sub === 'string') {
+        target = await put(await encodeSpot({ uuid: child, contents: await held([{ cid: sub, type: 'text/plain' }]) }))
+      } else {
+        target = await encodeTree(child, sub)
+      }
+      contains.push({ uuid: uuidV7(), path, target })
+    }
+    const own = root && contents.length > 0 ? { contents: await held(contents) } : {}
+    return put(await encodeSpot({ uuid, ...(root ? { root: true as const } : {}), contains, ...own }))
+  }
+  const root = uuidV7()
+  const fields: Signed = {
+    author: account.address.toLowerCase(),
+    device: uuidV7(),
+    sequence: 1,
+    spots: await build([[root, await encodeTree(root, tree, true)]], blocks),
+  }
+  const now = new Date().toISOString()
+  const { bytes } = await encodeUpdate({
+    ...fields, signature: hexToBytes(await account.signTypedData(typedDataFor(fields))), createdAt: now,
+  })
+  const cid = await blocks.put(bytes)
+  await recordUpdate({ source, blocks, cid: cid.toString(), now, via: 'record' })
+  return fields.device
+}
+
 export const signUpdate = (
   account: ReturnType<typeof testAccount>,
   typedData: Parameters<ReturnType<typeof testAccount>['signTypedData']>[0],
@@ -419,8 +489,11 @@ export async function snapshot(
     return held.some(({ kind }) => kind === 'MOUNT') ? showsOf(target, new Set([...seen, target])) : blobsOf(held)
   }
   const grow = (id: Id): Snapshot => {
-    const tree: Snapshot = { contents: [], mounts: [], linked: [], children: {} }
-    for(const { fields, to } of spots.get(id)!.entries) {
+    const { entries, script } = spots.get(id)!
+    const tree: Snapshot = {
+      contents: [], mounts: [], linked: [], children: {}, ...(script ? { script } : {}),
+    }
+    for(const { fields, to } of entries) {
       if(fields.kind === 'CONTAINS') {
         tree.children[fields.path] = grow(to)
       } else if(fields.kind === 'MOUNT' && 'path' in fields) {

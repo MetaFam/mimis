@@ -1,9 +1,8 @@
 import * as v from 'valibot'
 import { command } from '$app/server'
 import { nameProblem } from '#lib/names.js'
-import { getSessionAddress } from '#lib/server/auth.js'
 import { rethrow } from '#lib/server/errors.js'
-import { inTransaction } from '#lib/server/janusgraph.js'
+import { inTransaction, ownAddress } from '#lib/server/janusgraph.js'
 import { renameSpot as rename } from '#lib/server/renames.js'
 
 const RenameSchema = v.object({
@@ -21,7 +20,7 @@ export const renameSpot = command(
   async ({ path, from, to }) => {
     const now = new Date().toISOString()
     try {
-      const address = (await getSessionAddress({ throw: true }))!
+      const address = (await ownAddress({ throw: true }))!
       return await inTransaction((source) => (
         rename({ source, address, path, from, to, now })
       ))

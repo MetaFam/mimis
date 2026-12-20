@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { landsOn, navigateOnClick, placeFile, type Placement } from '#lib'
+import { landsOn, navigateOnClick, placeFile, toHTTP, type Placement } from '#lib'
+import { toHTTP as gatewayHTTP } from '#lib/gateway.js'
 
 const click = (init: Partial<MouseEvent> = {}) => ({
   button: 0,
@@ -101,5 +102,11 @@ describe('placeFile (FR-007)', () => {
     ['entry', 'cover.jpg', 'prints', false],
   ])('gives a %s drop of %j on %j onto & alternative of %s', (placement, file, named, both) => {
     expect(placeFile(placement, file, named)).toEqual({ onto: both, alternative: both })
+  })
+})
+
+describe('toHTTP (019 R5)', () => {
+  it('is the gateway module’s, re-exported', () => {
+    expect(toHTTP).toBe(gatewayHTTP)
   })
 })

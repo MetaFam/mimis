@@ -11,9 +11,11 @@
   import Welcome from '#lib/components/Welcome.svelte'
   import SessionBoundary from '#lib/components/SessionBoundary.svelte'
   import NewSpot from '#lib/components/NewSpot.svelte'
+  import NewUsersList from '#lib/components/NewUsersList.svelte'
   import NewFiles from '#lib/components/NewFiles.svelte'
   import ImportDirectoryDialog, {
   } from '#lib/components/ImportDirectoryDialog.svelte'
+  import UploadsDialog from '#lib/components/UploadsDialog.svelte'
   import FileView from '#lib/components/FileView.svelte'
   import PublishDialog from '#lib/components/PublishDialog.svelte'
   import NoticesDialog from '#lib/components/NoticesDialog.svelte'
@@ -32,16 +34,16 @@
   import Background from '#assets/background.svg'
 
   let errorMsg = $state<string | null>(null)
-  let path = $state(
-    page.params.path?.split('/').filter(Boolean) ?? []
-  )
+  const initial = page.params.path?.split('/').filter(Boolean) ?? []
+  let path = $state(initial)
   let view = $state(viewOf(page.url.searchParams))
   /** The published tree the address names, if it names one. */
-  let reference = $state(publishedOf(page.url.searchParams))
+  let reference = $state(publishedOf(page.url.searchParams, initial))
   const published = $derived(reference === 'malformed' ? null : reference)
   let dualPanes = $state(false)
   let query = $state('')
   let addSpotDialog = $state<HTMLDialogElement>()
+  let addUsersDialog = $state<HTMLDialogElement>()
   let addFilesDialog = $state<HTMLDialogElement>()
   let importDirectoryDialog = $state<HTMLDialogElement>()
   let logDialog = $state<HTMLDialogElement>()
@@ -74,7 +76,7 @@
       ?? []
     )
     view = viewOf(to?.url.searchParams ?? new URLSearchParams())
-    reference = publishedOf(to?.url.searchParams ?? new URLSearchParams())
+    reference = publishedOf(to?.url.searchParams ?? new URLSearchParams(), path)
   })
 
   function log(msg: unknown) {
@@ -146,7 +148,7 @@
       const { device, published } = await myDevice()
       if(!published) return null
       const found = await readPublished({ author, device, path })
-      return 'missing' in found ? null : { author, device, path }
+      return 'missing' in found || 'refused' in found ? null : { author, device, path }
     } catch {
       return null
     }
@@ -239,6 +241,13 @@
           command="show-modal"
         >
           Add Directory
+        </button></li>
+        <li><button
+          disabled={!whoAmI}
+          commandfor="add-users"
+          command="show-modal"
+        >
+          Add Users List
         </button></li>
         <li><button
           disabled={!whoAmI}
@@ -397,7 +406,6 @@
               me={whoAmI}
               {published}
               onerror={(msg: string) => (errorMsg = msg)}
-              {log}
             />
             {#if dualPanes}
               <FileView
@@ -406,7 +414,6 @@
                 {published}
                 hidden={partsOf(query).length > 0}
                 onerror={(msg: string) => (errorMsg = msg)}
-                {log}
               />
             {/if}
           </div>
@@ -445,6 +452,11 @@
       {path}
       onerror={(msg: string) => (errorMsg = msg)}
     />
+    <NewUsersList
+      bind:self={addUsersDialog}
+      {path}
+      onerror={(msg: string) => (errorMsg = msg)}
+    />
     <NewFiles
       bind:self={addFilesDialog}
       {path}
@@ -475,6 +487,7 @@
       bind:self={importDirectoryDialog}
       {path}
     />
+    <UploadsDialog/>
     <PublishDialog me={whoAmI}/>
     {#if showNotices}
       <NoticesDialog

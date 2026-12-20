@@ -281,6 +281,58 @@ describe('publishedAt (FR-010–FR-018, R10)', () => {
   })
 })
 
+describe('publishedAt from a uuid (017 R6)', () => {
+  let ids: Map<string, Id>
+  let device: string
+  let guide: string
+  beforeEach(async () => {
+    ids = await seedTree(source, {
+      root: A.root,
+      tree: { docs: { guide: { 'intro.txt': { file: await file('intro') } } } },
+    })
+    await publishAs(A)
+    ;[device] = await devicesOf(A)
+    guide = await uuidOf(ids.get('docs/guide')!)
+  }, 60_000)
+
+  it('lists what the full path lists, with or without a device', { timeout: 60_000 }, async () => {
+    for(const at of [{ author: A.address }, { author: A.address, device }]) {
+      expect(await publishedAt({ source, blocks, ...at, path: ['intro'], from: guide }))
+      .toEqual(await read({ ...at, path: ['docs', 'guide', 'intro'] }))
+    }
+  })
+
+  it('lists the Spot itself for an empty path', { timeout: 60_000 }, async () => {
+    expect(await publishedAt({ source, blocks, author: A.address, device, path: [], from: guide }))
+    .toEqual(await read({ author: A.address, device, path: ['docs', 'guide'] }))
+  })
+
+  it('finds a republished Spot by the index', { timeout: 60_000 }, async () => {
+    await putRepresentation({ source, spot: ids.get('docs/guide/intro')!, type: 'text/plain', cid: await file('2'), size: 1, now })
+    await publishAs(A, ids.get('docs/guide/intro')!)
+    const from = await uuidOf(ids.get('docs/guide/intro')!)
+    const listing = await publishedAt({ source, blocks, author: A.address, device, path: [], from })
+    expect(listing).toEqual(await read({ author: A.address, device, path: ['docs', 'guide', 'intro'] }))
+    expect(cids(listing as PublishedListing)).toEqual([await file('2')])
+  })
+
+  it('reports a uuid the tree hasn’t got', async () => {
+    const from = uuidV7()
+    expect(await publishedAt({ source, blocks, author: A.address, device, path: [], from }))
+    .toEqual({ missing: 'spot' })
+    expect(await publishedAt({ source, blocks, author: A.address, path: [], from }))
+    .toEqual({ missing: 'spot' })
+  })
+
+  it('gives the versions it gives by full path', { timeout: 60_000 }, async () => {
+    const { contents: [content] } = await listed({ author: A.address, device, path: ['docs', 'guide', 'intro'] })
+    const at = { source, blocks, author: A.address, device, content: content.uuid }
+    const versions = await publishedVersionsAt({ ...at, path: ['intro'], from: guide })
+    expect(versions).toEqual(await publishedVersionsAt({ ...at, path: ['docs', 'guide', 'intro'] }))
+    expect(versions).toHaveLength(1)
+  })
+})
+
 describe('publishedVersionsAt (R7)', () => {
   it('gives a file’s published versions, newest first', { timeout: 60_000 }, async () => {
     const ids = await seedTree(source, { root: A.root, tree: { 'a.txt': { file: await file('1') } } })

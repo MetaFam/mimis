@@ -36,7 +36,7 @@
   }
 </script>
 
-<dialog bind:this={self} id="config">
+<dialog bind:this={self} id="config" onclose={() => (values.values = settings)}>
   <form onsubmit={submit}>
     <fieldset>
       <legend>General Settings</legend>
@@ -49,7 +49,7 @@
         <input
           type="text" inputmode="numeric"
           pattern="[0-9]*\.?[0-9]*"
-          bind:value={settings.detailsZoom}
+          bind:value={values.detailsZoom}
         />
       </label>
     </fieldset>
@@ -125,12 +125,15 @@
     </fieldset>
     <menu>
       <button class="add">Save</button>
-      <button type="button" class="cancel" onclick={() => {
-        values.values = settings
-        self.close()
-      }}>Cancel</button>
+      <button
+        type="button"
+        command="close"
+        commandfor="config"
+        class="cancel"
+      >Cancel</button>
     </menu>
   </form>
+  <button type="button" class="close" aria-label="Close dialog" command="close" commandfor="config">✘</button>
 </dialog>
 
 <style>
@@ -168,19 +171,5 @@
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-  }
-
-  form > menu {
-    display: flex;
-    margin: 0;
-
-    & > button {
-      margin-block-start: 1rem;
-      margin-inline-end: 0.5rem;
-
-      &:first-of-type {
-        margin-inline-start: auto;
-      }
-    }
   }
 </style>

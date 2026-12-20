@@ -60,6 +60,7 @@ vi.mock('#lib/server/janusgraph.js', async (importOriginal) => {
       actual.assertOwned({ source: current.source, ...args })
     ),
     inTransaction,
+    ownAddress: (opts?: { throw?: boolean }) => actual.ownAddress(opts, current.source),
   }
 })
 

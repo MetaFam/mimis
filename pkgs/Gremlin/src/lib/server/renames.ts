@@ -1,7 +1,7 @@
 import gremlin from 'gremlin'
 import { v7 as uuidV7 } from 'uuid'
 import { error } from '@sveltejs/kit'
-import { validName } from '#lib/names.js'
+import { reservedAt, validName } from '#lib/names.js'
 import { comparePaths, rootOf } from '#lib/server/changes.js'
 import { retire, spotAt } from '#lib/server/edits.js'
 import {
@@ -46,6 +46,7 @@ export async function renameSpot(
   Where & { from: string, to: string, now: string },
 ) {
   const name = validName(to)
+  reservedAt(path, name)
   const renamed = { path: [...path, name] }
   if(name === from) return renamed
 

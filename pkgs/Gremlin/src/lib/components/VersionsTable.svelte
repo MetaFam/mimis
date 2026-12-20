@@ -3,7 +3,7 @@
   import type { Content } from '#lib/remotes/listing.remote.js'
   import { versions, type Version } from '#lib/remotes/versions.remote.js'
   import { publishedVersions } from '#lib/remotes/published.remote.js'
-  import type { Published } from '#lib/links.js'
+  import type { Reference } from '#lib/links.js'
   import { navigateOnClick } from '#lib'
   import { sizeOf } from '#lib/size.js'
 
@@ -22,7 +22,7 @@
     /** Shows a version on its own. */
     open: (version: Version) => void
     /** A version of one device’s published tree. */
-    published?: Published | null
+    published?: Reference | null
     onerror?: (msg: string) => void
   } = $props()
 
@@ -31,7 +31,7 @@
   $effect(() => {
     (
       published
-      ? publishedVersions({ ...published, device: published.device!, path, content: content.uuid })
+      ? publishedVersions({ ...published, device: published.device, path, content: content.uuid })
       : versions({ path, content: content.uuid })
     )
     .then((found) => rows = found)

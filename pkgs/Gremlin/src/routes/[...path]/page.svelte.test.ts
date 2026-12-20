@@ -44,6 +44,7 @@ const { listing, searchSpots, receiveUpdate, moved, published, myDevice, pending
 vi.mock('#lib/components/SIWE.svelte', () => import('#lib/components/SIWE.stub.svelte'))
 vi.mock('#lib/remotes/listing.remote.js', () => ({ listing }))
 vi.mock('#lib/remotes/published.remote.js', () => ({ published, publishedVersions: vi.fn(() => Promise.resolve([])) }))
+vi.mock('#lib/remotes/addUsersList.remote.js', () => ({ addUsersList: vi.fn() }))
 vi.mock('#lib/remotes/myDevice.remote.js', () => ({ myDevice }))
 vi.mock('#lib/remotes/searchSpots.remote.js', () => ({ searchSpots }))
 vi.mock('#lib/remotes/receiveUpdate.remote.js', () => ({ receiveUpdate }))
@@ -116,6 +117,16 @@ beforeEach(async () => {
 
 afterEach(() => {
   document.body.innerHTML = ''
+})
+
+describe('the actions menu', () => {
+  it('offers to add a users list, opening its dialog', async () => {
+    const button = [...document.querySelectorAll<HTMLButtonElement>('#actions button')]
+    .find(({ textContent }) => textContent?.trim() === 'Add Users List')!
+    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    button.click()
+    await vi.waitFor(() => expect(document.querySelector<HTMLDialogElement>('dialog#add-users')!.open).toBe(true))
+  })
 })
 
 describe('the welcome view (US1)', () => {
@@ -542,7 +553,7 @@ const at = async (url: string, Component: Parameters<typeof render>[0] = Page) =
 }
 const navigation = async () => vi.mocked(await import('$app/navigation'))
 /** Changes the signed-in user’s own tree, wherever they are (2026-12-20). */
-const OWN_TREE = ['Add Directory', 'Import Files', 'Import Directory', 'Publish…']
+const OWN_TREE = ['Add Directory', 'Add Users List', 'Import Files', 'Import Directory', 'Publish…']
 
 describe('a published link (US2)', () => {
   afterEach(() => {
@@ -756,5 +767,63 @@ describe('a session that ends (US5)', () => {
     } finally {
       restore()
     }
+  })
+})
+
+describe('a walk into a user’s tree (017 US2)', () => {
+  const B = `0x${'b2'.repeat(20)}`
+  const walked = ['Mïmis', 'users', B, 'docs']
+  const hrefs = () => [...document.querySelectorAll<HTMLAnchorElement>('#crumbs ol > li > a')].map((anchor) => {
+    const url = new URL(anchor.href)
+    return decodeURI(url.pathname) + url.search
+  })
+
+  afterEach(() => {
+    state.page.url = new URL('http://localhost/a/')
+    state.page.params.path = 'a'
+    published.mockReset()
+    published.mockImplementation(() => Promise.resolve({
+      head: 'bafyHead',
+      layers: ['s1'],
+      own: null,
+      contents: [],
+      children: [{ name: 'readme', ids: ['s2'], parents: ['s1'], contents: [], container: false, childCount: 0 }],
+      mounts: [],
+      unresolved: [],
+    }))
+  })
+
+  it('reads the walk, with crumbs along it & nothing to change it', async () => {
+    await at(`/${walked.join('/')}/`)
+    await vi.waitFor(() => expect(published).toHaveBeenCalledWith({ path: walked }))
+    await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
+    // Only the menu’s check of whether the signed-in user’s own path is published.
+    expect(published.mock.calls.filter(([{ author }]) => author != null && author !== '0xabc')).toEqual([])
+    expect(listing).not.toHaveBeenCalled()
+    expect(hrefs()).toEqual(['/', '/Mïmis/', '/Mïmis/users/', `/Mïmis/users/${B}/`, `/Mïmis/users/${B}/docs/`])
+    const user = document.querySelectorAll<HTMLAnchorElement>('#crumbs ol > li > a')[3]
+    expect(user.textContent!.trim()).toBe('0xb2b2…b2b2/')
+    expect(user.title).toBe(B)
+    expect(document.querySelector('#crumbs button.rename')).toBeNull()
+    expect(action('Record Update')).toBeUndefined()
+    for(const name of OWN_TREE) await vi.waitFor(() => expect(action(name)?.disabled).toBe(false))
+  })
+
+  it('offers a visitor the compact sign-in above it', async () => {
+    session.me = null
+    await at(`/${walked.join('/')}/`)
+    await vi.waitFor(() => expect(document.querySelector('.welcome.compact')).not.toBeNull())
+    await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
+  })
+
+  it('shows a program’s failure as text, & the own tree after it', async () => {
+    const message = 'Published: "The program at /Mïmis/users/ failed: boom"'
+    published.mockImplementation(() => Promise.reject(error(500, message)))
+    await at(`/${walked.join('/')}/`)
+    await vi.waitFor(() => expect(document.querySelector('h1')?.textContent).toBe(message))
+    await at('/')
+    await vi.waitFor(() => expect(field()).not.toBeNull())
+    expect(listing).toHaveBeenCalledWith({ path: [] })
+    expect(document.body.textContent).not.toContain(message)
   })
 })

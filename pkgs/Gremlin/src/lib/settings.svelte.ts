@@ -192,6 +192,7 @@ export class Settings {
             String(this[key]),
           )
         }
+        if(key === 'ipfsURLPattern') shareGateway()
       } else {
         for(
           const key of
@@ -205,6 +206,21 @@ export class Settings {
   }
 }
 
+/**
+ * Copies the browser’s gateway to a cookie, since the server can’t read
+ * `localStorage` & an `<img>` can’t send a header. A query would let
+ * any link choose where `/api/picture` redirects.
+ */
+export function shareGateway() {
+  if(typeof document === 'undefined') return
+  const name = Settings.keys.ipfsURLPattern
+  const value = localStorage.getItem(name)
+  document.cookie = (
+    `${name}=${encodeURIComponent(value ?? '')}; path=/; samesite=lax; max-age=${value ? 31_536_000 : 0}`
+  )
+}
+
 export const settings = new Settings()
+shareGateway()
 
 export default settings

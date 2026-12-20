@@ -51,6 +51,21 @@ dialog {
   }
 }
 
+/* Each dialog puts its ✘ last, so focus on opening still lands on its
+   first field. */
+dialog > button.close {
+  position: absolute;
+  inset-block-start: 0.25em;
+  inset-inline-end: 0.25em;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+dialog:has(> button.close) {
+  padding-block-start: 2em;
+}
+
 dialog.wide {
   width: min(100%, calc(max-content + 10%));
 }
@@ -65,6 +80,12 @@ fieldset {
   flex-direction: column;
   gap: 0.75em;
   padding: 1em;
+  min-inline-size: 0;
+}
+
+dialog input {
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 legend {
@@ -72,8 +93,11 @@ legend {
 }
 
 form {
+  /* Reversed, flex-start is the right edge: action-first markup shows
+     Cancel · Action at the right. */
   & menu {
     display: flex;
+    flex-wrap: wrap;
     flex-direction: row-reverse;
     justify-content: flex-start;
     gap: 0.5em;
@@ -100,17 +124,10 @@ form {
   }
 }
 
-.adder {
-  & menu {
-    display: flex;
-    flex-direction: row-reverse;
-    justify-content: flex-start;
-    gap: 0.5em;
-    margin: 0;
-    margin-block-start: 1rem;
-  }
+:where(button:disabled) {
+  background-color: light-dark(#9995, #6665);
 }
 
-button:disabled {
-  background-color: light-dark(#9995, #6665);
+button:is(.add, .cancel):disabled {
+  opacity: 0.5;
 }

@@ -4,7 +4,7 @@
   import { getConnection, signTypedData } from '@wagmi/core'
   import FoldingList from './FoldingList.svelte'
   import { toHTTP } from '#lib'
-  import { FOLD_OVER, nest, type Row } from '#lib/pendingTree.js'
+  import { below, FOLD_OVER, nest, type Row } from '#lib/pendingTree.js'
   import { getWagmiAdapter } from '#lib/appkit.js'
   import { getIPFS } from '#lib/ipfs.js'
   import { mirror } from '#lib/mirror.js'
@@ -133,10 +133,7 @@
     if((evt as ToggleEvent).newState === 'open') load()
   }}
 >
-  <header>
-    <h2>Publish</h2>
-    <button command="close" commandfor="publish">✘</button>
-  </header>
+  <h2>Publish</h2>
   {#if ready && lists}
     {#await lists}
       <img src={spinner} alt="Loading…"/>
@@ -170,9 +167,13 @@
             section={id}
             folded={folded(id)}
             ontoggle={toggle(id)}
-            onstage={(spot) => restage(
-              { ids: [spot.id], staged: !spot.staged }
-            )}
+            onstage={(spot, cascade) => restage({
+              ids: [
+                spot,
+                ...(cascade ? below([...staged, ...unstaged], spot.path) : []),
+              ].map(({ id }) => id),
+              staged: !spot.staged,
+            })}
           />
         </section>
       {/each}
@@ -227,6 +228,7 @@
       {/if}
     {/if}
   </output>
+  <button type="button" class="close" aria-label="Close dialog" command="close" commandfor="publish">✘</button>
 </dialog>
 
 <style>
@@ -252,18 +254,8 @@
     outline-offset: 2px;
   }
 
-  header {
-    display: flex;
-    justify-content: space-between;
-
-    & h2 {
-      margin: 0;
-    }
-
-    & button {
-      background: transparent;
-      border: none;
-    }
+  h2 {
+    margin: 0;
   }
 
   dialog {
@@ -276,13 +268,6 @@
     display: flex;
     justify-content: space-between;
     gap: 1ch;
-  }
-
-  menu {
-    display: flex;
-    justify-content: flex-start;
-    gap: 0.5rem;
-    padding: 0;
   }
 
   img {

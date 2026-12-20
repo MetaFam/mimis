@@ -83,6 +83,8 @@ interface Holder {
 }
 export interface SpotState extends Holder {
   staged: boolean
+  /** What computes its entries, set when it’s made & never changed. */
+  script?: string
   /** The Contents it holds through `AS`. */
   contents: Array<Id>
 }
@@ -105,12 +107,13 @@ export const isPending = (holder: Holder) => (
 )
 
 /**
- * Whether a Spot is only files: it holds Content, but no Spots or
- * mounts. Both listings (`listing`, `fsEntries`) show any other Spot
+ * Whether a Spot is only files: it holds Content, but no Spots, mounts
+ * or script to list others. Both listings (`listing`, `fsEntries`) show any other Spot
  * as a folder.
  */
 export const isFile = (spot: SpotState) => (
   spot.contents.length > 0
+  && spot.script == null
   && !spot.entries.some(({ kind }) => kind === 'CONTAINS' || kind === 'MOUNT')
 )
 
@@ -161,12 +164,13 @@ const optional = (key: string) => __.values(key).fold()
 
 const vertexRows = (source: GraphTraversalSource, ids: Array<Id>) => (
   source.V(...ids)
-  .project('id', 'uuid', 'type', 'cid', 'staged')
+  .project('id', 'uuid', 'type', 'cid', 'staged', 'script')
   .by(__.id())
   .by(optional('uuid'))
   .by(optional('type'))
   .by(optional('cid'))
   .by(optional('staged'))
+  .by(optional('script'))
   .toList()
 ) as Promise<Array<Row>>
 
@@ -366,6 +370,7 @@ export async function entriesOf(
         uuid: required(first<string>(row, 'uuid'), `Spot #${id} has no uuid`),
         cid: first<string>(row, 'cid'),
         staged: first(row, 'staged') === true,
+        ...(first(row, 'script') == null ? {} : { script: first<string>(row, 'script') }),
         entries: [],
         markers: [],
         contents: [],

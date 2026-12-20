@@ -14,10 +14,8 @@
       if(!self) throw new Error('¿How were these files submitted?')
       const form = evt.currentTarget as HTMLFormElement
       const formData = new FormData(form)
-      if((evt.submitter as HTMLInputElement)?.value !== 'cancel') {
-        const files = formData.getAll('files') as Array<File>
-        await addFiles({ files, path })
-      }
+      const files = formData.getAll('files') as Array<File>
+      await addFiles({ files, path })
       self.requestClose()
       form.reset()
     } catch(err) {
@@ -53,4 +51,5 @@
       </menu>
     </fieldset>
   </form>
+  <button type="button" class="close" aria-label="Close dialog" command="close" commandfor="add-files">✘</button>
 </dialog>

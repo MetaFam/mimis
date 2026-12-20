@@ -1,7 +1,7 @@
 import * as v from 'valibot'
 import { isHttpError, error } from '@sveltejs/kit'
 import { command } from '$app/server'
-import { mergePath, writeLayer } from '#lib/server/janusgraph.js'
+import { g, mergePath, writeLayer } from '#lib/server/janusgraph.js'
 import { listing } from './listing.remote'
 
 const NewSpotSchema = v.object({
@@ -20,7 +20,7 @@ export const upsertSpot = command(
       }
 
       const id = (await (
-        (await mergePath({ containerId, path: subdirectory, now }))
+        (await mergePath({ source: g(), containerId, path: subdirectory, now }))
         .id().next()
       )).value
 

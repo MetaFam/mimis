@@ -6,6 +6,11 @@
   let dialog = $state<HTMLDialogElement>()
 
   $effect(() => { if(error) dialog?.showModal() })
+
+  function dismiss() {
+    error = null
+    dialog?.close()
+  }
 </script>
 
 <dialog bind:this={dialog}>
@@ -27,10 +32,11 @@
         <span>?</span>
       </p>
       <menu>
-        <button>Cancel</button>
-        <button>Ok</button>
+        <button class="add">Ok</button>
+        <button type="button" class="cancel" onclick={dismiss}>Cancel</button>
       </menu>
     </form>
+    <button type="button" class="close" aria-label="Close dialog" onclick={dismiss}>✘</button>
   {:else}
     <form onsubmit={(evt) => {
       evt.preventDefault()
@@ -45,10 +51,5 @@
 <style>
   dialog {
     align-self: center;
-  }
-  menu {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
   }
 </style>

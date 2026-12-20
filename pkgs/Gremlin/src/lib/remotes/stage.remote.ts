@@ -1,8 +1,7 @@
 import * as v from 'valibot'
 import { command } from '$app/server'
-import { getSessionAddress } from '#lib/server/auth.js'
 import { rethrow } from '#lib/server/errors.js'
-import { g } from '#lib/server/janusgraph.js'
+import { inTransaction, ownAddress } from '#lib/server/janusgraph.js'
 import { stageSpots } from '#lib/server/staging.js'
 import { pending } from './pending.remote'
 
@@ -17,8 +16,10 @@ const StageSchema = v.union([
 /** Stages or unstages Spots for publishing, or stages them all. */
 export const stage = command(StageSchema, async (input) => {
   try {
-    const address = (await getSessionAddress({ throw: true }))!
-    const result = await stageSpots({ source: g(), address, ...input })
+    const address = (await ownAddress({ throw: true }))!
+    const result = await inTransaction((source) => (
+      stageSpots({ source, address, ...input })
+    ))
     void pending().refresh()
     return result
   } catch(err) {

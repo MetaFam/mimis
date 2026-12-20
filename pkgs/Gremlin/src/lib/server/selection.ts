@@ -14,6 +14,8 @@ export interface Selected {
   root: boolean
   /** A Content’s type. */
   type?: string
+  /** What computes a Spot’s entries. */
+  script?: string
   reason: Reason
   /** Pending entries it publishes. */
   entries: Array<Entry>
@@ -61,6 +63,7 @@ export async function select(
         cid: holder.cid,
         root: kind === 'spots' && holder.id === root && holder.cid == null,
         ...('type' in holder ? { type: holder.type } : {}),
+        ...('script' in holder ? { script: holder.script } : {}),
         reason,
         entries: [],
         markers: [],

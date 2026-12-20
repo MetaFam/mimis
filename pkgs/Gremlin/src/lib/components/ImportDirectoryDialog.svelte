@@ -1,10 +1,10 @@
 <script lang="ts">
   import { listing } from '#lib/remotes/listing.remote.js'
   import { fileTreeToCIDTree as treeToCIDs } from '#lib/fileTree2CIDTree.js'
-  import settings from '#lib/settings.svelte.js'
   import { spiderDirHandles } from '#lib/dirHandles2JSTree.js'
   import { expandLevels, selectAll } from '#lib'
   import { cidTreeToJanus } from '#lib/cidTree2Janus.js'
+  import { failureOf } from '#lib/uploads.svelte.js'
   import FileTree from './FileTree.svelte'
   import Spinner from '#assets/spinner.svg'
   import { type DirNode } from '../../types'
@@ -25,19 +25,14 @@
     try {
       const form = evt.currentTarget as HTMLFormElement
       const formData = new FormData(form)
-      if((evt.submitter as HTMLInputElement)?.value !== 'cancel') {
-        log?.(`Spidering ${dir?.name}:`)
-        tree = await spiderDirHandles({
-          dir, log, gitignores: Boolean(formData.get('gitignores')),
-        })
-        if(!tree) throw Error('Spider returned no tree.')
-        selectAll(tree)
-        expandLevels({ tree, levels: 1 })
-        logs = []
-      } else {
-        dir = undefined
-        self?.close()
-      }
+      log?.(`Spidering ${dir?.name}:`)
+      tree = await spiderDirHandles({
+        dir, log, gitignores: Boolean(formData.get('gitignores')),
+      })
+      if(!tree) throw Error('Spider returned no tree.')
+      selectAll(tree)
+      expandLevels({ tree, levels: 1 })
+      logs = []
     } finally {
       working = false
     }
@@ -47,20 +42,14 @@
     try {
       if(!tree) throw new Error('No tree to import.')
       const form = evt.currentTarget as HTMLFormElement
-      if((evt.submitter as HTMLInputElement)?.value !== 'cancel') {
-        const cidTree = await treeToCIDs(tree, { log })
-        if(!cidTree) throw new Error('Nothing is selected to import.')
-        await cidTreeToJanus({ tree: cidTree, path, log })
-      }
+      const cidTree = await treeToCIDs(tree, { log })
+      if(!cidTree) throw new Error('Nothing is selected to import.')
+      await cidTreeToJanus({ tree: cidTree, path, log })
       log?.('Import complete.')
       form.reset()
       void listing({ path }).refresh()
     } catch(err) {
-      let msg = (err as Error).message
-      if(msg === 'Failed to fetch') {
-        msg = `Unable to connect to IPFS daemon @ ${settings.ipfsAPI}.`
-      }
-      log(msg)
+      log(failureOf(err))
     }
   }
   function close() {
@@ -128,13 +117,14 @@
               Spider
             {/if}
           </button>
-          <button name="action" value="cancel" class="cancel">Cancel</button>
+          <button type="button" class="cancel" onclick={close}>Cancel</button>
         </menu>
       </fieldset>
     </form>
   {:else}
     <FileTree {tree} onsubmit={doImport} oncancel={close}/>
   {/if}
+  <button type="button" class="close" aria-label="Close dialog" onclick={close}>✘</button>
 </dialog>
 
 <style>

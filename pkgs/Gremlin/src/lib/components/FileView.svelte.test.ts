@@ -4,6 +4,7 @@ import FileView from './FileView.svelte'
 import { relocate } from '#lib/relocations.svelte.js'
 import settings from '#lib/settings.svelte.js'
 import type { Listing } from '#lib/remotes/listing.remote.js'
+import { published } from '#lib/remotes/published.remote.js'
 
 type Listed = (where?: { path: Array<string> }) => Promise<Listing> & { refresh: () => void }
 
@@ -228,5 +229,54 @@ describe('a published FileView (US2)', () => {
     }
     expect(document.querySelectorAll('#crumbs .rename, #crumbs [draggable="true"]')).toHaveLength(0)
     expect(listing).not.toHaveBeenCalled()
+  })
+})
+
+describe('a path through a users list', () => {
+  const answering = (answer: (path: Array<string>) => Listing) => (
+    listing.mockImplementation((where) => Object.assign(
+      Promise.resolve(answer(where?.path ?? [])), { refresh: vi.fn() },
+    ))
+  )
+  const PERSON = `0x${'b2'.repeat(20)}`
+  const empty = { layers: [], own: null, contents: [], children: [] }
+  const before = listing.getMockImplementation()!
+
+  beforeEach(() => {
+    vi.mocked(published).mockClear()
+    answering((path) => (
+      path.length > 1 ? { ...empty, walks: true } : {
+        ...empty, layers: [1], own: 1, script: 'users',
+        children: [{ name: PERSON, ids: [], parents: [], contents: [], container: true, childCount: 0, by: 'users' }],
+      }
+    ))
+  })
+
+  afterEach(() => {
+    listing.mockImplementation(before)
+  })
+
+  it('reads the tree it leads into as published, read-only', async () => {
+    await render(FileView, { props: { path: ['users', PERSON, 'docs'], me: '0xme' } })
+    await vi.waitFor(() => expect(published).toHaveBeenCalledWith({ path: ['users', PERSON, 'docs'] }))
+    await vi.waitFor(() => expect(document.querySelectorAll('#crumbs li')).toHaveLength(4))
+    expect(document.querySelector('#crumbs button.rename')).toBeNull()
+    expect(document.querySelector('menu.context')).toBeNull()
+  })
+
+  it('goes from the list into a tree, & back', async () => {
+    await render(FileView, { props: { path: ['users'], me: '0xme' } })
+    const link = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLAnchorElement>(`#files a[title="${PERSON}"]`)
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(published).not.toHaveBeenCalled()
+    expect(document.querySelector('menu.context')).not.toBeNull()
+    link.click()
+    await vi.waitFor(() => expect(document.querySelector('menu.context')).toBeNull())
+    expect(published).toHaveBeenCalledWith({ path: ['users', PERSON] })
+    document.querySelectorAll<HTMLAnchorElement>('#crumbs li a')[1].click()
+    await vi.waitFor(() => expect(document.querySelector('menu.context')).not.toBeNull())
   })
 })

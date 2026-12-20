@@ -45,6 +45,12 @@ describe('viewOf & queryOf (FR-015)', () => {
     expect(viewOf(params(queryOf(view, { author, device })))).toEqual(view)
   })
 
+  it('writes no author for a reference without one (017)', () => {
+    expect(queryOf(SPOTS, { device: 'd' })).toBe('?device=d')
+    expect(queryOf(SPOTS, {})).toBe('')
+    expect(queryOf({ screen: 'contents' }, {})).toBe('?contents')
+  })
+
   it('prefers versions, then content, then contents', () => {
     expect(viewOf(params('?versions=a&content=b&contents')))
     .toEqual({ screen: 'versions', content: 'a' })

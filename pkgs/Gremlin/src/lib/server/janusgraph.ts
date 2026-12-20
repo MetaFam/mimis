@@ -1,6 +1,7 @@
 import gremlin from 'gremlin'
 import { v7 as uuidV7 } from 'uuid'
 import { error } from '@sveltejs/kit'
+import { isSystem, reservedAt } from '#lib/names.js'
 import settings from '#lib/settings.svelte.js'
 import { getSessionAddress } from './auth.ts'
 import { mergeDevice, mergeUser, transact } from './devices.ts'
@@ -109,10 +110,10 @@ export async function rootFor(
   return value as Id
 }
 
-export async function base() {
-  const now = new Date().toISOString()
-  const address = (await getSessionAddress({ throw: true }))!
-  const source = g()
+export async function base(
+  { source, address, now = new Date().toISOString() }:
+  { source: GraphTraversalSource, address: string, now?: string },
+) {
   const user = () => source.V().has('User', 'address', address)
 
   const { value: devices } = await (
@@ -120,21 +121,37 @@ export async function base() {
   )
   const [device = uuidV7()] = devices as Array<string>
   await mergeDevice({ source, address, device, now })
-  checkedBases.add(address)
+  await rootFor({ source, address, now })
 }
 
-// Per address: the device is merged once a process. The root isn’t
-// trusted to this, as it can go away with a reset database.
-const checkedBases = new Set<string>()
-export async function verifyBase() {
-  const address = (await getSessionAddress({ throw: true }))!
-  if(!checkedBases.has(address)) await base()
+// In-flight checks are shared, so a user’s first requests, arriving
+// together, make one root between them.
+const based = new Map<string, Promise<void>>()
+export function verifyBase(address: string, source = g()) {
+  let verified = based.get(address)
+  if(!verified) {
+    verified = base({ source, address }).catch((err) => {
+      based.delete(address)
+      throw err
+    })
+    based.set(address, verified)
+  }
+  return verified
 }
 
-/** The signed-in user’s root Spot, made if it’s missing. */
+/** The session’s address, once it has a root to work in. */
+export async function ownAddress(opts: { throw?: boolean } = {}, source = g()) {
+  const address = await getSessionAddress(opts)
+  if(address) await verifyBase(address, source)
+  return address
+}
+
+/**
+ * The signed-in user’s root Spot, made if it’s missing. `verifyBase`
+ * isn’t trusted for that, as a root can go away with a reset database.
+ */
 export async function writeLayer() {
-  await verifyBase()
-  const address = (await getSessionAddress({ throw: true }))!
+  const address = (await ownAddress({ throw: true }))!
   const source = g()
   return source.V(await rootFor({ source, address }))
 }
@@ -222,9 +239,25 @@ export async function writeAll(
   }
 }
 
+/** Why nothing can be put in a Spot whose entries `script` computes. */
+export const noEntries = (script: string) => (
+  error(409, `This folder’s entries come from its “${script}” script, so nothing can be added to it.`)
+)
+
+/** The scripts of the incoming Spot & those it contains along `path`, but for its last. */
+const scriptsAlong = ([name, ...rest]: Array<string>): GraphTraversal => (
+  rest.length === 0 ? __.values('script') : (
+    __.union(
+      __.values('script'),
+      __.outE('CONTAINS').has('path', name).inV().flatMap(scriptsAlong(rest)),
+    )
+  )
+)
+
 export async function mergePath({
-  containerId, path, now: createdAt, traversal,
+  source = g(), containerId, path, now: createdAt, traversal,
 }: {
+  source?: GraphTraversalSource
   containerId?: number | null
   path: Array<string>
   now?: string
@@ -232,16 +265,24 @@ export async function mergePath({
 }) {
   createdAt ??= new Date().toISOString()
   const address = await getSessionAddress({ throw: true })
-  if(traversal == null) traversal = await writeLayer()
 
   console.debug({ Path: { address, containerId } })
 
   if(containerId != null) {
-    await assertOwned({ ids: { container: containerId }, address })
-    traversal = g().V(containerId)
+    await assertOwned({ source, ids: { container: containerId }, address })
+    traversal = source.V(containerId)
   }
-
-  console.debug({ Path: { containerId } })
+  traversal ??= await writeLayer()
+  if(path.length > 0) {
+    // A traversal can’t be both read & extended, & its `clone()`
+    // shares its steps, so it’s read & begun again from its start.
+    const { value: start } = await traversal.id().next()
+    if(start == null) throw new Error(`No Spot to make “${path[0]}” in.`)
+    if(isSystem(path[0]) && await source.V(start).in_('WRITES').hasNext()) reservedAt([], path[0])
+    const { value: script } = await source.V(start).flatMap(scriptsAlong(path)).limit(1).next()
+    if(script != null) throw noEntries(script as string)
+    traversal = source.V(start)
+  }
 
   for(const elem of path) {
     traversal = (

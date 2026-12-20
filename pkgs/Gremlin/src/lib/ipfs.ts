@@ -65,11 +65,18 @@ export async function addFiles(
     return { ...entry, name, size }
   })
   if(settings.debugging) console.debug({ entries, path } )
-  return await filesToSpot({
+  const recorded = await filesToSpot({
     path,
     files: entries,
     alternative,
     onto,
     ...(content == null ? {} : { content }),
   })
+  // The command gives each file it refuses as a value, among those it
+  // recorded, & a refused file must never pass as added.
+  const refused = recorded.find((result) => (
+    result != null && typeof result === 'object' && 'error' in result
+  ))
+  if(refused) throw new Error(String(refused.error))
+  return recorded
 }

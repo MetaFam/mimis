@@ -42,6 +42,14 @@ export interface Child {
    * link it mounts has since moved (R7).
    */
   moved?: string
+  /** The system’s read-only folder (017). */
+  system?: true
+  /** The cid of the picture the system has for it (019). */
+  icon?: string
+  /** The script computing its entries, if one does. */
+  script?: string
+  /** The script that listed it, as no Spot of this tree. */
+  by?: string
 }
 
 /** A listed child, with how many entries its own listing shows. */
@@ -58,6 +66,8 @@ export interface Listing<C extends Child = Child> {
   contents: Array<Content>
   /** Spots reached by `CONTAINS` from the cursor or its layers. */
   children: Array<C>
+  /** The script computing its entries, if one does. */
+  script?: string
 }
 
 /**
@@ -244,7 +254,7 @@ const movedLink = () => (
 const childrenOf = () => (
   __.outE('CONTAINS', 'MOUNT')
   .has('path')
-  .project('edge', 'label', 'uuid', 'order', 'name', 'id', 'moved', 'container', 'contents')
+  .project('edge', 'label', 'uuid', 'order', 'name', 'id', 'moved', 'container', 'script', 'contents')
   .by(__.id())
   .by(__.label())
   .by(__.values('uuid').fold())
@@ -253,6 +263,7 @@ const childrenOf = () => (
   .by(__.inV().id())
   .by(movedLink())
   .by(__.inV().outE('CONTAINS', 'MOUNT').limit(1).count())
+  .by(__.inV().values('script').fold())
   .by(__.inV().flatMap(contentsOf()))
   .fold()
 )
@@ -307,22 +318,29 @@ const best = (spots: Iterable<Located>) => {
  * keys, which Gremlin can’t do mid-traversal, so each segment is its
  * own traversal.
  */
-export async function resolveSpots(
-  { source, from, path, maxDepth = 10 }:
-  {
-    source: GraphTraversalSource
-    from: GraphTraversal
-    path: Array<string>
-    maxDepth?: number
-  },
-): Promise<Array<Located>> {
+export async function resolveSpots(where: Where): Promise<Array<Located>> {
+  const { starts, depth } = await resolveAlong(where)
+  return depth === where.path.length ? starts : []
+}
+
+interface Where {
+  source: GraphTraversalSource
+  from: GraphTraversal
+  path: Array<string>
+  maxDepth?: number
+}
+
+/** The Spots as far along `path` as it resolves, `depth` segments. */
+async function resolveAlong(
+  { source, from, path, maxDepth = 10 }: Where,
+): Promise<{ starts: Array<Located>, depth: number }> {
   if(path.length === 0) {
     const ids = await from.id().toList() as Array<Id>
-    return best(ids.map((id) => ({ id, key: [], own: true })))
+    return { starts: best(ids.map((id) => ({ id, key: [], own: true }))), depth: 0 }
   }
   let starts = new Map<Id, Located>()
   let traversal = from
-  for(const segment of path) {
+  for(const [depth, segment] of path.entries()) {
     const rows = await (
       withMounts({ traversal: traversal.as('start'), label: 'layer', maxDepth })
       .project('start', 'id', 'key', 'links')
@@ -368,11 +386,34 @@ export async function resolveSpots(
         })
       }
     }
+    if(next.length === 0) return { starts: [...starts.values()], depth }
     starts = new Map(best(next).map((spot) => [spot.id, spot]))
-    if(starts.size === 0) return []
     traversal = source.V(...starts.keys())
   }
-  return [...starts.values()]
+  return { starts: [...starts.values()], depth: path.length }
+}
+
+/** Where `path` goes past a Spot whose entries a script computes. */
+export interface Crossing {
+  script: string
+  /** The path to the Spot. */
+  at: Array<string>
+  /** What’s left for the script. */
+  rest: Array<string>
+}
+
+/** Where `path` leaves the Spots for a script’s entries, if it does. */
+export async function crossing(where: Where): Promise<Crossing | null> {
+  const { source, path } = where
+  const { starts, depth } = await resolveAlong(where)
+  if(depth === path.length || starts.length === 0) return null
+  for(const { id } of starts) {
+    const { value: script } = await source.V(id).values('script').next()
+    if(script != null) {
+      return { script: script as string, at: path.slice(0, depth), rest: path.slice(depth) }
+    }
+  }
+  return null
 }
 
 /**
@@ -430,7 +471,7 @@ export async function layerRows(
     source,
     ids: [...known.keys()],
     maxDepth,
-    by: { contents: contentsOf(), children: childrenOf() },
+    by: { contents: contentsOf(), children: childrenOf(), script: __.values('script').fold() },
   })
   return keyedAfter(rows, known) as Rows
 }
@@ -491,6 +532,7 @@ interface Layer {
   key: Key
   own: boolean
   contents: Array<Map<string, unknown>>
+  script: Array<string>
   children: Array<Row<{
     edge: unknown
     label: string
@@ -500,6 +542,7 @@ interface Layer {
     id: Id
     moved: number
     container: number
+    script: Array<string>
     contents: Array<Map<string, unknown>>
   }>>
 }
@@ -545,6 +588,7 @@ export interface VisibleLink {
   located: Located
   moved: boolean
   container: boolean
+  script?: string
   contents: Array<Content>
 }
 
@@ -588,7 +632,7 @@ function* shown<T extends { id: Id }, L extends LinkRow>(
 /** The links of `rows`’ layers a listing shows, highest layer first. */
 export function visibleLinks(rows: Rows) {
   return [...shown(layersOf(rows), ({ children }) => children)].map(
-    ({ layer, link: { edge, label, name, id, moved, container, contents }, uuid }): VisibleLink => ({
+    ({ layer, link: { edge, label, name, id, moved, container, script: [script], contents }, uuid }): VisibleLink => ({
       edge: edgeId(edge),
       ...(uuid == null ? {} : { uuid }),
       name,
@@ -599,7 +643,8 @@ export function visibleLinks(rows: Rows) {
         id, key: [...layer.key, SEGMENT], own: layer.own && label === 'CONTAINS',
       },
       moved: Number(moved) > 0,
-      container: Number(container) > 0,
+      container: Number(container) > 0 || script != null,
+      ...(script == null ? {} : { script }),
       contents: rankedContents(contents, id),
     })
   )
@@ -626,11 +671,14 @@ export function assembleListing(rows: Rows): Listing {
     child.ids.push(id)
     child.parents.push(link.layer)
     child.container ||= link.container
+    if(link.script) child.script ??= link.script
     if(link.own && link.moved) child.moved = link.edge
     child.lists.push(link.contents)
   }
 
+  const [script] = layers.flatMap(({ script }) => script)
   return {
+    ...(script == null ? {} : { script }),
     layers: layers.map(({ id }) => id),
     own: layers.find(({ own }) => own)?.id ?? null,
     contents: stack(layers.map(({ id, contents }) => rankedContents(contents, id))),

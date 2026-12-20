@@ -51,9 +51,9 @@ const paramsOf = (view: View): Array<[string, string]> => {
  * `view` as a query, after the published reference, if there is one.
  * A flag, such as `contents`, is written bare.
  */
-export function queryOf(view: View, published?: { author: string, device?: string }) {
+export function queryOf(view: View, published?: { author?: string, device?: string }) {
   const params: Array<[string, string]> = [
-    ...(published ? [['author', published.author] as [string, string]] : []),
+    ...(published?.author ? [['author', published.author] as [string, string]] : []),
     ...(published?.device ? [['device', published.device] as [string, string]] : []),
     ...paramsOf(view),
   ]

@@ -189,6 +189,7 @@ export async function prepare(
         uuid: spot.uuid,
         ...before,
         ...(root ? { root: true } : {}),
+        ...(spot.script ? { script: spot.script } : {}),
         contains: [
           ...fieldsOf('CONTAINS').map(({ key, fields, to, toCid }) => ({
             uuid: key,
