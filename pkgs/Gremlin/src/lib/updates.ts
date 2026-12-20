@@ -4,7 +4,7 @@ import { error } from '@sveltejs/kit'
 import { CID } from 'multiformats/cid'
 import { create as createDigest } from 'multiformats/hashes/digest'
 import { sha256 } from 'multiformats/hashes/sha2'
-import { bytesToHex, hashTypedData, recoverTypedDataAddress } from 'viem'
+import { bytesToHex, hashTypedData, hexToBytes, recoverTypedDataAddress, type Hex } from 'viem'
 import { compareBytes } from '#lib/mst.js'
 
 // Kubo 0.43 accepts 2 MiB blocks, but older peers & gateways still
@@ -217,6 +217,33 @@ export const authorOf = async (update: Update) => (
   }))
   .toLowerCase()
 )
+
+/**
+ * The Update that `signature` signed, as the server stores it & as the
+ * publisher’s browser does, which must encode it alike.
+ */
+export const signedUpdate = (
+  { author, device, sequence, spots, previous, signature, createdAt, comment }:
+  {
+    author: string
+    device: string
+    sequence: number | string
+    spots: string
+    previous?: string
+    signature: string
+    createdAt: string
+    comment?: string
+  },
+): Update => ({
+  author,
+  device,
+  sequence: Number(sequence),
+  spots: CID.parse(spots),
+  ...(previous ? { previous: CID.parse(previous) } : {}),
+  signature: hexToBytes(signature as Hex),
+  createdAt,
+  ...(comment ? { comment } : {}),
+})
 
 export const digestOf = (signed: Signed) => hashTypedData(typedDataFor(signed))
 

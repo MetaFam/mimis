@@ -2,14 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-svelte'
 import { error } from '@sveltejs/kit'
 import { page, userEvent } from 'vitest/browser'
+import * as dagCBOR from '@ipld/dag-cbor'
 import settings from '#lib/settings.svelte.js'
+import { cidFor, encodeUpdate, signedUpdate } from '#lib/updates.js'
 import PublishDialog from './PublishDialog.svelte'
 
 const ME = '0xB0B0000000000000000000000000000000000001'
 
 const {
-  pending, stage, preparePublish, commitPublish, signTypedData, getConnection, mirror,
+  pending, stage, preparePublish, commitPublish, signTypedData, getConnection, mirror, kubo,
 } = vi.hoisted(() => ({
+  /** The publisher’s own Kubo. */
+  kubo: { local: true, block: { put: vi.fn() } },
   mirror: vi.fn(),
   pending: vi.fn(),
   stage: vi.fn(),
@@ -25,7 +29,7 @@ vi.mock('#lib/remotes/preparePublish.remote.js', () => ({ preparePublish }))
 vi.mock('#lib/remotes/commitPublish.remote.js', () => ({ commitPublish }))
 vi.mock('@wagmi/core', () => ({ signTypedData, getConnection }))
 vi.mock('#lib/mirror.js', () => ({ mirror }))
-vi.mock('#lib/ipfs.js', async (actual) => ({ ...await actual(), getIPFS: () => ({ local: true }) }))
+vi.mock('#lib/ipfs.js', async (actual) => ({ ...await actual(), getIPFS: () => kubo }))
 vi.mock('#lib/appkit.js', () => ({ getWagmiAdapter: () => ({ wagmiConfig: {} }) }))
 
 const spot = (id: number, path: Array<string>, extra = {}) => ({
@@ -216,7 +220,7 @@ describe('PublishDialog', () => {
       await publish()
       await vi.waitFor(() => expect(mirror).toHaveBeenCalledOnce())
       const [{ ipfs, cid, ...rest }] = mirror.mock.calls[0]
-      expect(ipfs).toEqual({ local: true })
+      expect(ipfs).toBe(kubo)
       expect(cid.toString()).toBe(UPDATE)
       expect(rest).toEqual({ author: typedData.message.author, device: 'd1', sequence: 3 })
     })
@@ -1305,5 +1309,103 @@ describe('PublishDialog, a long list (020 SC-001 – SC-003)', () => {
     ), { timeout: 5000 })
     expect(stage.mock.calls).toEqual(picks.map(({ id }) => [{ stage: [id], unstage: [] }]))
     expect(picks.some(({ path }) => busy(boxOf(`${path.at(-1)}/`)))).toBe(false)
+  })
+})
+
+describe('PublishDialog, on the publisher’s own Kubo', () => {
+  const SIGNATURE = `0x${'ab'.repeat(65)}`
+  const createdAt = '2026-12-20T00:00:00.000Z'
+  let blocks: Array<Uint8Array>
+  let message: typeof typedData.message
+
+  beforeEach(async () => {
+    blocks = [dagCBOR.encode({ spot: 'hat' }), dagCBOR.encode({ spot: 'ü𝔈' })]
+    const spots = (await cidFor(blocks[1])).toString()
+    message = { ...typedData.message, spots, previous: '' }
+    preparePublish.mockResolvedValue({
+      ...ready, typedData: { ...typedData, message }, store: { blocks, createdAt },
+    })
+    signTypedData.mockResolvedValue(SIGNATURE)
+    kubo.block.put.mockImplementation(async (bytes: Uint8Array) => cidFor(bytes))
+  })
+
+  const publish = async (comment = '') => {
+    await open()
+    await vi.waitFor(() => expect(button('Publish').disabled).toBe(false))
+    if(comment) {
+      const field = document.querySelector<HTMLInputElement>('dialog#publish input[name="comment"]')!
+      field.value = comment
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    button('Publish').click()
+  }
+  const update = async (comment?: string) => (
+    encodeUpdate(signedUpdate({ ...message, signature: SIGNATURE, createdAt, comment }))
+  )
+
+  it('stores the changes there before asking for a signature', async () => {
+    await publish()
+    await vi.waitFor(() => expect(signTypedData).toHaveBeenCalled())
+    const puts = kubo.block.put.mock.calls.slice(0, 2).map(([bytes]) => bytes)
+    expect(puts).toEqual(blocks)
+    expect(kubo.block.put.mock.calls[0][1]).toMatchObject({ format: 'dag-cbor', pin: false })
+    expect(Math.max(...kubo.block.put.mock.invocationCallOrder.slice(0, 2)))
+    .toBeLessThan(signTypedData.mock.invocationCallOrder[0])
+  })
+
+  it('stores the signed Update there before committing it', async () => {
+    const { bytes, cid } = await update('hats')
+    commitPublish.mockResolvedValue({ cid: cid.toString(), sequence: 1, device: 'd1' })
+    await publish('hats')
+    await vi.waitFor(() => expect(commitPublish).toHaveBeenCalled())
+    expect(kubo.block.put.mock.calls).toHaveLength(3)
+    expect(kubo.block.put.mock.calls[2][0]).toEqual(bytes)
+    expect(kubo.block.put.mock.invocationCallOrder[2]).toBeLessThan(commitPublish.mock.invocationCallOrder[0])
+  })
+
+  it('pins & announces it from there once committed, whether or not Kubo is on in Settings', async () => {
+    const { cid } = await update()
+    commitPublish.mockResolvedValue({ cid: cid.toString(), sequence: 1, device: 'd1' })
+    expect(settings.useKubo).toBe(false)
+    await publish()
+    await vi.waitFor(() => expect(mirror).toHaveBeenCalledOnce())
+    const [{ ipfs, cid: mirrored, ...rest }] = mirror.mock.calls[0]
+    expect(ipfs).toBe(kubo)
+    expect(mirrored.toString()).toBe(cid.toString())
+    expect(rest).toEqual({ author: typedData.message.author, device: 'd1', sequence: 1 })
+    await vi.waitFor(() => expect(receipt().open).toBe(true))
+  })
+
+  it('stops, saying so, when the node can’t store the changes', async () => {
+    kubo.block.put.mockRejectedValue(new TypeError('Failed to fetch'))
+    await publish()
+    await vi.waitFor(() => expect(status()).toBe(
+      `Storing the changes on your IPFS node at ${settings.ipfsAPI} failed: Failed to fetch`
+    ))
+    expect(signTypedData).not.toHaveBeenCalled()
+    expect(commitPublish).not.toHaveBeenCalled()
+    expect(button('Publish').disabled).toBe(false)
+  })
+
+  it('stops before committing when the node can’t store the Update', async () => {
+    kubo.block.put
+    .mockImplementationOnce(async (bytes: Uint8Array) => cidFor(bytes))
+    .mockImplementationOnce(async (bytes: Uint8Array) => cidFor(bytes))
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await publish()
+    await vi.waitFor(() => expect(status()).toBe(
+      `Storing the changes on your IPFS node at ${settings.ipfsAPI} failed: Failed to fetch`
+    ))
+    expect(signTypedData).toHaveBeenCalledOnce()
+    expect(commitPublish).not.toHaveBeenCalled()
+  })
+
+  it('leaves that node alone when the site’s server stores the changes', async () => {
+    preparePublish.mockResolvedValue(ready)
+    signTypedData.mockResolvedValue('0xsigned')
+    await publish()
+    await vi.waitFor(() => expect(receipt().open).toBe(true))
+    expect(kubo.block.put).not.toHaveBeenCalled()
+    expect(mirror).not.toHaveBeenCalled()
   })
 })
