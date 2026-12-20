@@ -158,7 +158,7 @@ Someone opens a Mïmis link whose device id isn’t one of that author’s devic
 - **FR-011**: A published link MUST show the author’s tree as rebuilt from the latest signed Update the site has recorded from that device; the author’s working tree, including staged & unpublished changes, MUST NOT be shown.
 - **FR-012**: A published link to a file MUST display the file’s content open within its folder’s listing, with breadcrumbs for each folder on its path.
 - **FR-013**: Navigating from a published link’s view (breadcrumbs, siblings, folders) MUST stay within the same author’s published tree & keep the `author` & `device` parameters in the URL.
-- **FR-014**: The published view MUST be read-only: no actions that change a tree are offered on it.
+- **FR-014**: The published view MUST be read-only: no actions that change the shown tree are offered on it. Actions on the signed-in user’s own tree (Add Directory, Import Files, Import Directory, Publish…) stay offered everywhere, at the same path in their own tree (amended 2026-12-20).
 - **FR-015**: A visitor without a session on a published link MUST see a short explanation & a sign-in button that don’t cover or replace the file.
 - **FR-016**: Published links to unknown authors, devices with nothing published, or paths not in the published tree MUST show a plain message saying which, not an error code. A device id that isn’t the author’s opens a conglomeration view instead (FR-020).
 - **FR-017**: The file browser MUST offer a way to copy the published link of the file or folder being viewed, both as a Mïmis link & as its site URL, for a signed-in author, when that file or folder is in their latest published tree.

@@ -20,7 +20,7 @@
       const formData = new FormData(form)
       if((evt.submitter as HTMLInputElement)?.value !== 'cancel') {
         const terminal = formData.getAll('path') as Array<string>
-        const containerId = await spotId({ path: container })
+        const containerId = await spotId({ path: container, create: true })
         await upsertSpot({ containerId, subdirectory: terminal })
         void listing({ path: container }).refresh()
       }

@@ -23,6 +23,7 @@
   import { notices } from '#lib/remotes/notices.remote.js'
   import { myDevice } from '#lib/remotes/myDevice.remote.js'
   import { published as readPublished } from '#lib/remotes/published.remote.js'
+  import { pending } from '#lib/remotes/pending.remote.js'
   import { formatLink, parseLink, publishedOf, siteURL, type Link } from '#lib/links.js'
   import { logHeader, within } from '#lib'
   import { partsOf } from '#lib/search.js'
@@ -123,6 +124,16 @@
     signedInAs = now
   })
 
+  /** Whether the session user has changes to publish, assumed when unknown. */
+  async function unpublished() {
+    try {
+      const { staged, unstaged } = await pending()
+      return staged.length + unstaged.length > 0
+    } catch {
+      return true
+    }
+  }
+
   /** The signed-in author’s link to `path`, if it’s in what they’ve published (FR-017). */
   async function linkTo(author: string, path: Array<string>) {
     try {
@@ -207,31 +218,36 @@
 -->
 <SessionBoundary>
   <main>
-    <menu id="actions" class="popover" popover>
+    <menu
+      id="actions"
+      class="popover"
+      popover
+      ontoggle={(evt) => {
+        if(whoAmI && evt.newState === 'open') void pending().refresh()
+      }}
+    >
       <ul>
-        {#if !published}
-          <li><button
-            disabled={!whoAmI}
-            commandfor="add-spot"
-            command="show-modal"
-          >
-            Add Directory
-            </button></li>
-          <li><button
-            disabled={!whoAmI}
-            commandfor="add-files"
-            command="show-modal"
-          >
-            Import Files
-          </button></li>
-          <li><button
-            disabled={!whoAmI}
-            commandfor="begin-dir"
-            command="show-modal"
-          >
-            Import Directory
-          </button></li>
-        {/if}
+        <li><button
+          disabled={!whoAmI}
+          commandfor="add-spot"
+          command="show-modal"
+        >
+          Add Directory
+        </button></li>
+        <li><button
+          disabled={!whoAmI}
+          commandfor="add-files"
+          command="show-modal"
+        >
+          Import Files
+        </button></li>
+        <li><button
+          disabled={!whoAmI}
+          commandfor="begin-dir"
+          command="show-modal"
+        >
+          Import Directory
+        </button></li>
         <li><button
           disabled={!whoAmI}
           onclick={copyEditorToken}
@@ -239,15 +255,13 @@
         >
           Copy Editor Token
         </button></li>
-        {#if !published}
-          <li><button
-            disabled={!whoAmI}
-            commandfor="publish"
-            command="show-modal"
-          >
-            Publish…
-          </button></li>
-        {/if}
+        <li><button
+          disabled={!whoAmI || !(await unpublished())}
+          commandfor="publish"
+          command="show-modal"
+        >
+          Publish…
+        </button></li>
         {#if whoAmI}
           {@const mine = await linkTo(whoAmI, path)}
           <li><button
