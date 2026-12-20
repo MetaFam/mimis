@@ -1,7 +1,7 @@
 import * as v from 'valibot'
 import { error } from '@sveltejs/kit'
 import { command } from '$app/server'
-import { reservedAt, USERS, validName } from '#lib/names.js'
+import { USERS, validName } from '#lib/names.js'
 import { rethrow } from '#lib/server/errors.js'
 import {
   inTransaction, layerOf, mergePath, ownAddress, type Id,
@@ -21,7 +21,6 @@ export const addUsersList = command(UsersListSchema, async ({ path, name: given 
   const now = new Date().toISOString()
   try {
     const name = validName(given)
-    reservedAt(path, name)
     const address = (await ownAddress({ throw: true }))!
     const id = await inTransaction(async (source) => {
       const { value: parent } = await (

@@ -772,13 +772,28 @@ describe('a session that ends (US5)', () => {
 
 describe('a walk into a user’s tree (017 US2)', () => {
   const B = `0x${'b2'.repeat(20)}`
-  const walked = ['Mïmis', 'users', B, 'docs']
+  const walked = ['people', 'users', B, 'docs']
   const hrefs = () => [...document.querySelectorAll<HTMLAnchorElement>('#crumbs ol > li > a')].map((anchor) => {
     const url = new URL(anchor.href)
     return decodeURI(url.pathname) + url.search
   })
 
+  // A users list at /people/users/ in the visitor’s own tree.
+  beforeEach(() => {
+    const own = listing.getMockImplementation()!
+    listing.mockImplementation((where) => (
+      where && where.path.length > 2
+      ? Object.assign(Promise.resolve<Listing>({ layers: [], own: null, contents: [], children: [], walks: true }), { refresh: vi.fn() })
+      : own(where)
+    ))
+  })
+
   afterEach(() => {
+    listing.mockReset()
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({ layers: [1], own: 1, contents: [], children: [] }),
+      { refresh: vi.fn() },
+    ))
     state.page.url = new URL('http://localhost/a/')
     state.page.params.path = 'a'
     published.mockReset()
@@ -799,25 +814,16 @@ describe('a walk into a user’s tree (017 US2)', () => {
     await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
     // Only the menu’s check of whether the signed-in user’s own path is published.
     expect(published.mock.calls.filter(([{ author }]) => author != null && author !== '0xabc')).toEqual([])
-    expect(listing).not.toHaveBeenCalled()
-    expect(hrefs()).toEqual(['/', '/Mïmis/', '/Mïmis/users/', `/Mïmis/users/${B}/`, `/Mïmis/users/${B}/docs/`])
+    expect(hrefs()).toEqual(['/', '/people/', '/people/users/', `/people/users/${B}/`, `/people/users/${B}/docs/`])
     const user = document.querySelectorAll<HTMLAnchorElement>('#crumbs ol > li > a')[3]
     expect(user.textContent!.trim()).toBe('0xb2b2…b2b2/')
     expect(user.title).toBe(B)
     expect(document.querySelector('#crumbs button.rename')).toBeNull()
-    expect(action('Record Update')).toBeUndefined()
     for(const name of OWN_TREE) await vi.waitFor(() => expect(action(name)?.disabled).toBe(false))
   })
 
-  it('offers a visitor the compact sign-in above it', async () => {
-    session.me = null
-    await at(`/${walked.join('/')}/`)
-    await vi.waitFor(() => expect(document.querySelector('.welcome.compact')).not.toBeNull())
-    await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
-  })
-
   it('shows a program’s failure as text, & the own tree after it', async () => {
-    const message = 'Published: "The program at /Mïmis/users/ failed: boom"'
+    const message = 'Published: "The program at /people/users/ failed: boom"'
     published.mockImplementation(() => Promise.reject(error(500, message)))
     await at(`/${walked.join('/')}/`)
     await vi.waitFor(() => expect(document.querySelector('h1')?.textContent).toBe(message))

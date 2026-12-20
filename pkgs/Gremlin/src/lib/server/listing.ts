@@ -42,10 +42,6 @@ export interface Child {
    * link it mounts has since moved (R7).
    */
   moved?: string
-  /** The system’s read-only folder (017). */
-  system?: true
-  /** The cid of the picture the system has for it (019). */
-  icon?: string
   /** The script computing its entries, if one does. */
   script?: string
   /** The script that listed it, as no Spot of this tree. */

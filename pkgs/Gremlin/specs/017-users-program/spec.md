@@ -98,6 +98,8 @@ Later Programs, such as ENS names or lookup by content address, plug in the same
 
 ### Functional Requirements
 
+> **Amended 2026-12-20**: there is no default `/Mïmis/` folder. A users list exists only where a user adds one with Add Users List, in their own tree. FR-001, FR-011's `Mïmis` crumb, FR-012 and FR-014's `/Mïmis/users/` prefix no longer apply: read them for a users list at any path, whose prefix is that path. `Mïmis` is an ordinary name. FR-002 to FR-010 and FR-013 stand, for the users script wherever it runs.
+
 - **FR-001**: The system MUST provide a `/Mïmis/` folder at the root of every signed-in user's view, containing a `users/` entry. A user MUST NOT be able to add, rename or move an entry of their own to `Mïmis` at the root; it is refused as a name already in use.
 - **FR-002**: `/Mïmis/users/` MUST be a Program: a kind of node whose entries are computed by a named script rather than stored as links.
 - **FR-003**: A Program MUST carry a script name. Only scripts installed with the site MUST run, and a Program naming any other script MUST fail with a message naming it.

@@ -1,7 +1,6 @@
 import gremlin from 'gremlin'
 import { v7 as uuidV7 } from 'uuid'
 import { error } from '@sveltejs/kit'
-import { isSystem, reservedAt } from '#lib/names.js'
 import settings from '#lib/settings.svelte.js'
 import { getSessionAddress } from './auth.ts'
 import { mergeDevice, mergeUser, transact } from './devices.ts'
@@ -278,7 +277,6 @@ export async function mergePath({
     // shares its steps, so it’s read & begun again from its start.
     const { value: start } = await traversal.id().next()
     if(start == null) throw new Error(`No Spot to make “${path[0]}” in.`)
-    if(isSystem(path[0]) && await source.V(start).in_('WRITES').hasNext()) reservedAt([], path[0])
     const { value: script } = await source.V(start).flatMap(scriptsAlong(path)).limit(1).next()
     if(script != null) throw noEntries(script as string)
     traversal = source.V(start)

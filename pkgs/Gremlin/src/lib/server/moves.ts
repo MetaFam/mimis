@@ -1,5 +1,4 @@
 import gremlin from 'gremlin'
-import { reservedAt } from '#lib/names.js'
 import { hold, release, retire } from '#lib/server/edits.js'
 import {
   edgeId, noEntries, type GraphTraversal, type GraphTraversalSource, type Id,
@@ -43,12 +42,6 @@ export async function relinkContent({ source, what, from, to, now }: Move) {
 export async function relinkSpot(
   { source, what, from, to, now, uuid }: Move & { uuid: string },
 ) {
-  const { value: atRoot = null } = await (
-    source.V(to).in_('WRITES').limit(1)
-    .V(from).outE('CONTAINS').where(__.inV().hasId(what)).values('path')
-    .next()
-  )
-  if(atRoot != null) reservedAt([], atRoot as string)
   const { value: script } = await source.V(to).values('script').next()
   if(script != null) throw noEntries(script as string)
   return relink({

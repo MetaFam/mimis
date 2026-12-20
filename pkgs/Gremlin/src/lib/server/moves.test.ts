@@ -78,19 +78,16 @@ describe('relinkSpot', () => {
   })
 })
 
-describe('relinkSpot to a root (017 FR-001)', () => {
+describe('relinkSpot to a root (2026-12-20)', () => {
   beforeEach(async () => {
     await link(source, { from, to: what, name: 'Mïmis' })
   })
   const move = (to: Id) => relinkSpot({ source, what, from, to, now, uuid: uuidV7() })
 
-  it('refuses to move a Spot named “Mïmis” to a root', async () => {
+  it('moves a Spot named “Mïmis” to a root, as any other', async () => {
     const { root } = await seedUser(source, { address: testAccount().address.toLowerCase() })
-    await expect(move(root)).rejects.toMatchObject({
-      status: 409, body: { message: '“Mïmis” at the root is the system’s folder.' },
-    })
-    expect(await edges(root, 'CONTAINS')).toEqual([])
-    expect(await edges(from, 'CONTAINS')).toHaveLength(1)
+    expect(await move(root)).toEqual(expect.any(String))
+    expect(await edges(root, 'CONTAINS')).toEqual([expect.objectContaining({ path: 'Mïmis', to: what })])
   })
 
   it('moves it between folders', async () => {

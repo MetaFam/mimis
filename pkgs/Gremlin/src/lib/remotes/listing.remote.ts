@@ -4,8 +4,7 @@ import { error, isHttpError } from '@sveltejs/kit'
 import settings from '#lib/settings.svelte.js'
 import { g, writeLayer } from '#lib/server/janusgraph.js'
 import { crossing, listingAt, type Listed, type Listing as Of } from '#lib/server/listing.js'
-import { computed, run, systemChild } from '#lib/server/programs.js'
-import { storeIcons } from '#lib/server/systemIcons.js'
+import { computed, run } from '#lib/server/programs.js'
 
 export type { Content } from '#lib/server/listing.js'
 export type Child = Listed
@@ -53,9 +52,7 @@ export const listing = query(
         })
         return { ...result, ...(crossed ? { walks: true } : {}) }
       }
-      if(path.length > 0) return result
-      await storeIcons()
-      return { ...result, children: [...result.children, await systemChild(g())] }
+      return result
     } catch(err) {
       if(isHttpError(err)) {
         throw err

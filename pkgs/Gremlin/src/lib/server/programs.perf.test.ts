@@ -3,7 +3,7 @@ import gremlin from 'gremlin'
 import * as dagCBOR from '@ipld/dag-cbor'
 import { bytesToHex } from 'viem'
 import { cidFor } from '#lib/updates.js'
-import { locate } from '#lib/server/programs.js'
+import { run } from '#lib/server/programs.js'
 import { publishedAt } from '#lib/server/published.js'
 import {
   memoryBlocks, publishTree, seedUser, testAccount, transaction,
@@ -75,10 +75,10 @@ async function seedUsers(count: number) {
   }
 }
 
-describe('the users Program at scale (017)', () => {
+describe('the users script at scale (017)', () => {
   it('lists 10,000 users in under 2 s (SC-002)', { timeout: 300_000 }, async () => {
     await seedUsers(10_000)
-    const { result, ms } = await timed(() => locate({ source, path: ['Mïmis', 'users'] }))
+    const { result, ms } = await timed(() => run({ source, script: 'users', at: ['users'], rest: [] }))
     console.info({ 'SC-002': { ms } })
     expect((result as { entries: Array<unknown> }).entries.length).toBeGreaterThanOrEqual(10_000)
     expect(ms).toBeLessThan(2_000)
@@ -95,7 +95,7 @@ describe('the users Program at scale (017)', () => {
     await publishedAt({ source, blocks, author: b, path })
     const direct = await timed(() => publishedAt({ source, blocks, author: b, path }))
     const walked = await timed(async () => {
-      const found = await locate({ source, path: ['Mïmis', 'users', b, ...path] })
+      const found = await run({ source, script: 'users', at: ['users'], rest: [b, ...path] })
       if(!('walk' in found)) throw new Error(`Expected a walk, got ${JSON.stringify(found)}.`)
       return publishedAt({ source, blocks, author: found.walk.owner, path: found.walk.path })
     })
@@ -116,7 +116,7 @@ describe('the users Program at scale (017)', () => {
     const { result, ms } = await timed(async () => {
       const statuses: Array<number> = []
       for(const address of addresses) {
-        const response = await GET({ params: { path: `Mïmis/users/${address}` }, cookies: { get: () => undefined } } as unknown as Parameters<typeof GET>[0])
+        const response = await GET({ params: { path: `users/${address}` }, cookies: { get: () => undefined } } as unknown as Parameters<typeof GET>[0])
         statuses.push(response.status)
       }
       return statuses

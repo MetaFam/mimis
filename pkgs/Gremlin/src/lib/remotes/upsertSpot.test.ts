@@ -77,15 +77,13 @@ afterEach(async () => {
   current.source = undefined as unknown as Source
 })
 
-describe('upsertSpot and the system’s folder (017 FR-001)', () => {
+describe('upsertSpot & “Mïmis” (2026-12-20)', () => {
   it.each([
     ['the root it finds', () => ({ subdirectory: ['Mïmis'] })],
     ['the root it’s given', () => ({ containerId: root as number, subdirectory: ['Mïmis'] })],
-  ])('refuses “Mïmis” at %s', async (_, args) => {
-    await expect(upsertSpot(args())).rejects.toMatchObject({
-      status: 409, body: { message: '“Mïmis” at the root is the system’s folder.' },
-    })
-    expect(await names(root)).toEqual(['docs'])
+  ])('makes “Mïmis” at %s, as any name', async (_, args) => {
+    await upsertSpot(args())
+    expect(await names(root)).toEqual(['Mïmis', 'docs'])
   })
 
   it('makes “Mïmis” in a folder, by path or by id', async () => {

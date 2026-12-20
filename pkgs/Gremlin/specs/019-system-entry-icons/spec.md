@@ -115,6 +115,8 @@ Check that only the first two show a picture, and that it is the owner's.
 
 ### Functional Requirements
 
+> **Amended 2026-12-20**: there is no default `/Mïmis/` folder, so there is no `/Mïmis/icons/` either. FR-001 to FR-005 no longer apply. A users list shows the people picture shipped with the site, and FR-006 to FR-011 stand for the entries a script lists wherever it is added.
+
 #### System pictures
 
 - **FR-001**: `/Mïmis/icons/` MUST hold a picture named `home` and one named `users`. They MUST start as the well picture and the people picture shipped with the site, and a picture that has since been changed MUST be left as it is.

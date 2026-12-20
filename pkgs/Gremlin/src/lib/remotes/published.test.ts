@@ -66,10 +66,6 @@ vi.mock('#lib/server/blocks.js', async (importOriginal) => ({
   kuboBlocks: () => current.blocks,
 }))
 
-vi.mock('#lib/server/systemIcons.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#lib/server/systemIcons.js')>()),
-  storeIcons: async () => {},
-}))
 
 let rollback: () => Promise<void>
 let address: string
@@ -171,39 +167,19 @@ describe('published reads without a session', () => {
   })
 })
 
-describe('published without an author (017)', () => {
-  it('refuses a path outside the system’s folder', async () => {
+describe('published without an author', () => {
+  const refused = { refused: 'An author is needed.' }
+
+  it('needs a session, & a script on the path', async () => {
     await expect(published({ path: ['docs'] })).rejects.toMatchObject({ status: 400 })
-    await expect(published({ path: [] })).rejects.toMatchObject({ status: 400 })
+    await signIn(address)
+    expect(await published({ path: ['docs'] })).toEqual(refused)
+    expect(await published({ path: [] })).toEqual(refused)
   })
 
-  it('lists the system’s folder', async () => {
-    const { entries } = await published({ path: ['Mïmis'] }) as { entries: Array<{ name: string }> }
-    expect(entries.map(({ name }) => name)).toEqual(['icons', 'users'])
-  })
-
-  it('opens a picture in the system’s folder, & its version, without a device (019)', async () => {
-    await signIn(null)
-    const path = ['Mïmis', 'icons', 'home']
-    const { contents: [{ uuid, cid }] } = await published({ path }) as { contents: Array<{ uuid: string, cid: string }> }
-    expect(await publishedVersions({ path, content: uuid })).toMatchObject([{ cid, current: true, authors: [] }])
-    await expect(publishedVersions({ path, content: uuidV7() })).rejects.toMatchObject({ status: 404 })
-  })
-
-  it('lists known users, checksummed', async () => {
-    const other = testAccount().address.toLowerCase()
-    await seedUser(current.source, { address: other })
-    const { entries } = await published({ path: ['Mïmis', 'users'] }) as { entries: Array<{ name: string }> }
-    expect(entries.map(({ name }) => name)).toEqual(expect.arrayContaining([address, other].map((each) => getAddress(each))))
-  })
-
-  it('reports a name the system’s folder hasn’t got', async () => {
-    expect(await published({ path: ['Mïmis', 'nope'] })).toEqual({ missing: 'path', nearest: ['Mïmis'] })
-  })
-
-  it('has no versions for a listing', async () => {
-    await expect(publishedVersions({ path: ['Mïmis'], device: uuidV7(), content: 'x' }))
-    .rejects.toMatchObject({ status: 404 })
+  it('finds no `/Mïmis/` folder (2026-12-20)', async () => {
+    await signIn(address)
+    expect(await published({ path: ['Mïmis', 'users'] })).toEqual(refused)
   })
 })
 
@@ -219,7 +195,7 @@ describe('myDevice (R9)', () => {
   })
 })
 
-describe('walking through `/Mïmis/users/` (017 US2)', () => {
+describe('walking through a users list (017 US2)', () => {
   const file = async (n: string) => (await cidFor(dagCBOR.encode({ file: n }))).toString()
   const publish = (account: ReturnType<typeof testAccount>, tree: PublishedTree) => (
     publishTree({ source: current.source, blocks: current.blocks, account, tree })
@@ -228,10 +204,20 @@ describe('walking through `/Mïmis/users/` (017 US2)', () => {
   const B = testAccount()
   const b = B.address.toLowerCase()
   let bDevice: string
-  const users = (...rest: Array<string>) => ['Mïmis', 'users', ...rest]
+  const users = (...rest: Array<string>) => ['users', ...rest]
+  /** Puts a users list at `/users/` in `owner`’s root. */
+  const listAt = (root: Id) => (
+    current.source.V(root).addE('CONTAINS')
+    .to(__.addV('Spot').property('uuid', uuidV7()).property('script', 'users'))
+    .property('path', 'users').property('uuid', uuidV7())
+    .toList()
+  )
 
   beforeEach(async () => {
     bDevice = await publish(B, { docs: { guide: { intro: await file('intro') } } })
+    const { value: root } = await current.source.V().has('User', 'address', address).out('WRITES').id().next()
+    await listAt(root as Id)
+    await signIn(address)
   })
 
   it.each([
@@ -282,6 +268,7 @@ describe('walking through `/Mïmis/users/` (017 US2)', () => {
     const root = await addSpot(current.source)
     await current.source.V().has('User', 'address', b).addE('WRITES').to(__.V(root)).toList()
     await seedTree(current.source, { root, tree: { docs: { draft: {} } } })
+    await listAt(root)
     await signIn(b)
     const shown = await published({ path: users(b, 'docs') }) as { children: Array<{ name: string }> }
     expect(shown.children.map(({ name }) => name)).toEqual(['guide'])
@@ -289,8 +276,6 @@ describe('walking through `/Mïmis/users/` (017 US2)', () => {
 
   it('walks into a user known only by what they published (US2-9)', async () => {
     expect(await current.source.V().has('User', 'address', b).out('WRITES').hasNext()).toBe(false)
-    const { entries } = await published({ path: users() }) as { entries: Array<{ name: string }> }
-    expect(entries.map(({ name }) => name)).toContain(getAddress(b))
     const shown = await published({ path: users(b, 'docs') }) as { children: Array<{ name: string }> }
     expect(shown.children.map(({ name }) => name)).toEqual(['guide'])
   })
