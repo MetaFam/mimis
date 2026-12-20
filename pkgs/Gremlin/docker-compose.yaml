@@ -8,12 +8,13 @@ services:
       - "8182:8182"
     volumes:
       - ./config/janusgraph/server.yaml:/opt/janusgraph/conf/janusgraph-server.yaml:ro
-      - ./config/janusgraph/mimis.properties:/etc/opt/janusgraph/mimis.properties:ro
-      - ./config/janusgraph/credentials.properties:/etc/opt/janusgraph/credentials.properties:ro
+      # Not in `/etc/opt/janusgraph/`, as the entrypoint `chmod`s all that’s there.
+      - ./config/janusgraph/mimis.properties:/etc/opt/mimis/mimis.properties:ro
+      - ./config/janusgraph/credentials.properties:/etc/opt/mimis/credentials.properties:ro
       - janusgraph-data:/var/lib/janusgraph
     environment:
       - JANUS_PROPS_TEMPLATE=berkeleyje-lucene
-      - gremlinserver.graphs.graph=/etc/opt/janusgraph/mimis.properties
+      - gremlinserver.graphs.graph=/etc/opt/mimis/mimis.properties
       - janusgraph.graph.replace-instance-if-exists=true
     healthcheck:
       test: ["CMD-SHELL", "nc -z localhost 8182"]
@@ -30,6 +31,7 @@ services:
       - "4001:4001"
       - "4001:4001/udp"
       - "127.0.0.1:5001:5001"
+      - "8888:8080"
     volumes:
       - ./config/kubo:/container-init.d:ro
       - kubo-data:/data/ipfs

@@ -10,7 +10,7 @@ channelizer: org.apache.tinkerpop.gremlin.server.channel.WsAndHttpChannelizer
 graphManager: org.janusgraph.graphdb.management.JanusGraphManager
 
 graphs: {
-  graph: /etc/opt/janusgraph/mimis.properties
+  graph: /etc/opt/mimis/mimis.properties
 }
 
 serializers:
@@ -66,7 +66,7 @@ processors:
 #   config: {
 #     defaultUsername: Set in .env @ gremlinserver.authentication.config.defaultUsername,
 #     defaultPassword: Set in .env @ gremlinserver.authentication.config.defaultPassword,
-#     credentialsDb: /etc/opt/janusgraph/credentials.properties
+#     credentialsDb: /etc/opt/mimis/credentials.properties
 #   }
 # }
 

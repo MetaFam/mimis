@@ -37,6 +37,8 @@ In order for Mïmis to access Kubo via the browser, the API endpoint needs to se
 
 Then restart the IPFS daemon.
 
+The Kubo in `docker-compose.yaml` does this itself, for the origins in [`config/kubo/002-cors.sh`](config/kubo/002-cors.sh). After changing them, run `docker compose restart kubo`.
+
 Additionally, Kubo allows defining [authorzation parameters](https://github.com/ipfs/kubo/blob/master/docs/config.md#apiauthorizations) *(both credentials and tokens)* and limiting which endpoints those authorizations can access.
 
 ##### Storacha

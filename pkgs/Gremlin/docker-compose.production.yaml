@@ -27,7 +27,8 @@ services:
     environment:
       - KUBO_HOST=${KUBO_HOST:-kubo.localhost}
       - KUBO_USERNAME=${KUBO_USERNAME:-mimis}
-      - KUBO_PASSWORD_HASH=${KUBO_PASSWORD_HASH:-}
+      # Caddy won’t start without one. Single-quote it in `.env`, as it has `$`s.
+      - KUBO_PASSWORD_HASH=${KUBO_PASSWORD_HASH:?run `caddy hash-password` & set its output in .env}
     depends_on:
       janusgraph:
         condition: service_healthy
