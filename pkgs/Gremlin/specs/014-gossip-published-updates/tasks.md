@@ -76,6 +76,7 @@
 - [x] T017 [US1] Call `announce` from `src/lib/remotes/commitPublish.remote.ts` after the transaction commits, without delaying the response, and set `Device.local` in `src/lib/server/publish.ts`
 - [x] T018 [US1] Implement the basic path in `src/peer/collect.ts`: decode, skip CIDs already in flight, look up by `updateByCid`, fetch with a 30 s timeout through `kuboBlocks(client)`, `recordUpdate({ source: 'gossip' })`, with dropped CIDs left unremembered
 - [x] T019 [US1] Wire `collect` into the subscription handler in `src/peer/main.ts`, and log each drop with its reason (checklist CHK008)
+- [x] T019a [US1] Test, then add `src/lib/mirror.ts` (pin the Update recursively on the local Kubo, then announce from it) and call it from `PublishDialog.svelte` after `commitPublish` when `settings.useKubo` is on (FR-002, clarified "Both")
 
 **Checkpoint**: Quickstart scenario 1 passes. This is the MVP.
 

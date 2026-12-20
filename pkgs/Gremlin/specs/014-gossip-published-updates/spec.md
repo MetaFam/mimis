@@ -18,6 +18,7 @@
 - Q: Does a peer keep its own copy of the Updates it collects? → A: No. It records them only, and published views fetch their blocks on demand from wherever they're served (FR-018).
 - Q: How are authors new to a peer's graph evaluated? → A: By Human Passport, read from its Stamps API. A new author is recorded only when their Passport score passes the deployment's scorer threshold (20 by default). This replaces the hourly cap of 20 new authors (FR-017).
 - Q: How does the Passport check fit Principle I's rule against assuming a trusted central server? → A: The constitution is amended (1.1.0): a deployment may consult an operator-chosen identity attester to gate new authors, provided its failure only defers admission and never blocks publishing, reading, verifying, or already-admitted authors (FR-017).
+- Q: On the public site, which Kubo stores and announces a user's Updates? → A: Both. The site's own Kubo stores and announces each Update as a reliable mirror, and when the publisher's browser uses a local Kubo, the browser also pins the Update there and announces it from there (FR-002). Users' file data stays on their local Kubo or Filecoin, as before.
 
 ## Context
 
@@ -127,7 +128,7 @@ A signed-in user can see that collection is working: whether their deployment's 
 ### Functional Requirements
 
 - **FR-001**: Each Mïmis deployment MUST run one always-on peer, beside its graph and storage node, that stays joined to one shared, public Mïmis broadcast channel. Browsers MUST NOT need to join the channel.
-- **FR-002**: When a publish completes (003 FR-012), the deployment's peer MUST announce the new Update's address on the channel. A failed or missing announcement MUST NOT fail or undo the publish.
+- **FR-002**: When a publish completes (003 FR-012), the deployment's peer MUST announce the new Update's address on the channel. When the publisher's browser uses a local Kubo, the browser MUST also pin the Update on that node, with everything it links, and then announce it from there. A failed or missing announcement, from either node, MUST NOT fail or undo the publish.
 - **FR-003**: An announcement MUST carry the Update's address and, as unverified hints, its author's address, device id, and sequence, and nothing else. It MUST be small enough for a single channel message, at most 1 KiB.
 - **FR-004**: Each peer MUST re-announce the latest Update of every device that has published through its deployment, as its graph records them, at a fixed interval of at most 5 minutes. It MUST NOT re-announce devices it only collected.
 - **FR-005**: Each peer MUST collect announcements from the channel: fetch the Update by address, verify it as "Record Update" does (010 FR-002, FR-012), and record it under `Users` → `User` (the Update's signed author) → `Device` (its signed device id) → `Updates`, with its sequence and address, creating the `User` and `Device` when missing.

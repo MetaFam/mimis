@@ -6,7 +6,7 @@
 
 ## Summary
 
-Each deployment's Kubo node joins the gossipsub topic `/mimis/1/updates`. When a publish commits, the site announces the new Update's CID through Kubo RPC. A new always-on `mimis-peer` process subscribes to the topic. It verifies each announced Update with the existing `recordUpdate`, then records it under `Users → User → Device → Updates`, tagged `source: 'gossip'`. It re-announces this deployment's own devices every 5 minutes. When it joins, it sends a catch-up request, and other peers answer with a CID of an MST index of every device's latest Update. Per-origin rate limits, a fetch queue, an operator blocklist on `User.blockedAt`, and a Human Passport check on authors new to the graph keep strangers and Sybils from flooding it. A heartbeat `Peer` vertex feeds a new `/network/` status view. Nothing collected is pinned. See [research.md](research.md).
+Each deployment's Kubo node joins the gossipsub topic `/mimis/1/updates`. When a publish commits, the site announces the new Update's CID through its Kubo, and, when the publisher uses a local Kubo, the browser pins the Update there and announces it from there too. A new always-on `mimis-peer` process subscribes to the topic. It verifies each announced Update with the existing `recordUpdate`, then records it under `Users → User → Device → Updates`, tagged `source: 'gossip'`. It re-announces this deployment's own devices every 5 minutes. When it joins, it sends a catch-up request, and other peers answer with a CID of an MST index of every device's latest Update. Per-origin rate limits, a fetch queue, an operator blocklist on `User.blockedAt`, and a Human Passport check on authors new to the graph keep strangers and Sybils from flooding it. A heartbeat `Peer` vertex feeds a new `/network/` status view. Nothing collected is pinned. See [research.md](research.md).
 
 ## Technical Context
 
@@ -63,6 +63,8 @@ specs/014-gossip-published-updates/
 ```text
 src/lib/
 ├── gossip.ts                 # topic, rendezvous CID, encode/decode/validate messages (shared)
+├── mirror.ts                 # browser: pin the Update on the local Kubo, then announce from it
+├── mirror.test.ts
 ├── gossip.test.ts
 ├── server/
 │   ├── devices.ts            # mergeUser, mergeDevice moved out of janusgraph.ts (no settings)
