@@ -130,21 +130,9 @@ describe('publishedOf', () => {
 describe('publishedOf with a path (017)', () => {
   const of = (query: string, path: Array<string>) => publishedOf(new URLSearchParams(query), path)
 
-  it('is an author-less reference under /Mïmis/', () => {
-    expect(of('', ['Mïmis', 'users'])).toEqual({})
-    expect(of('', ['Mïmis'])).toEqual({})
-  })
-
-  it('compares the system folder’s name in NFC', () => {
-    expect(of('', ['Mïmis'])).toEqual({})
-  })
-
-  it('keeps a device under /Mïmis/, lowercased', () => {
-    expect(of(`device=${device.toUpperCase()}`, ['Mïmis'])).toEqual({ device })
-  })
-
-  it('is malformed for a bad device under /Mïmis/', () => {
-    expect(of('device=bad', ['Mïmis'])).toBe('malformed')
+  it('takes /Mïmis/ as the visitor’s own tree, like any path (2026-12-20)', () => {
+    expect(of('', ['Mïmis', 'users'])).toBeNull()
+    expect(of('', ['Mïmis'])).toBeNull()
   })
 
   it('is malformed for a device alone elsewhere, as before', () => {

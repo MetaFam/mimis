@@ -13,7 +13,7 @@ export const receiveUpdate = command(
     try {
       await getSessionAddress({ throw: true })
       return await inTransaction((source) => recordUpdate({
-        source, blocks: kuboBlocks(), cid, now: new Date().toISOString(),
+        source, blocks: kuboBlocks(), cid, now: new Date().toISOString(), via: 'record',
       }))
     } catch(err) {
       rethrow('Receive Update', err)

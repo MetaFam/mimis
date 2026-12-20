@@ -3,7 +3,6 @@ import { cleanup, render } from 'vitest-browser-svelte'
 import { page } from 'vitest/browser'
 import FileBrowser from './FileBrowser.svelte'
 import type { Listing } from '#lib/remotes/listing.remote.js'
-import { toHTTP } from '#lib/gateway.js'
 import settings from '#lib/settings.svelte.js'
 import { ranking } from '#lib/remotes/ranking.remote.js'
 import { addFiles } from '#lib/ipfs.js'
@@ -1656,7 +1655,7 @@ describe('a conglomeration (US6)', () => {
   })
 })
 
-describe('the system’s folder (017 US1)', () => {
+describe('a script’s entries (017 US1)', () => {
   const ADDRESS = `0xAbC${'1'.repeat(37)}`
   const pathOf = (anchor: HTMLAnchorElement) => decodeURI(new URL(anchor.href).pathname) + new URL(anchor.href).search
 
@@ -1702,25 +1701,25 @@ describe('the system’s folder (017 US1)', () => {
 
   it.each(['icons', 'table'])('lists a program’s entries as inert tiles, in the %s layout', async (layout) => {
     settings.detailsView = layout as 'icons' | 'table'
-    const { link, img, text } = await entryAt(['Mïmis', 'users'], ADDRESS)
-    expect(published).toHaveBeenCalledWith({ path: ['Mïmis', 'users'] })
+    const { link, img, text } = await entryAt(['people', 'users'], ADDRESS)
+    expect(published).toHaveBeenCalledWith({ path: ['people', 'users'] })
     expect(listing).not.toHaveBeenCalled()
     expect(text).toBe('0xAbC1…1111')
     expect(link.title).toBe(ADDRESS)
-    expect(pathOf(link)).toBe(`/Mïmis/users/${ADDRESS}/`)
+    expect(pathOf(link)).toBe(`/people/users/${ADDRESS}/`)
     expect(img.getAttribute('loading')).toBe('lazy')
     expect(document.querySelectorAll('[draggable="true"]')).toHaveLength(0)
     const opened = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
     link.dispatchEvent(opened)
     expect(opened.defaultPrevented).toBe(false)
     expect(document.querySelector('menu.context')).toBeNull()
-    expect(drops.map(({ path }) => path().join('/'))).not.toContain(`Mïmis/users/${ADDRESS}`)
+    expect(drops.map(({ path }) => path().join('/'))).not.toContain(`people/users/${ADDRESS}`)
     expect([...document.querySelectorAll('.views button')].map(({ textContent }) => textContent))
     .toEqual(['▦', '☰'])
   })
 
   it('shows an entry that isn’t an address whole', async () => {
-    const { link, text } = await entryAt(['Mïmis', 'users'], 'plain')
+    const { link, text } = await entryAt(['people', 'users'], 'plain')
     expect(text).toBe('plain')
     expect(link.title).toBe('plain')
   })
@@ -1731,8 +1730,8 @@ describe('the system’s folder (017 US1)', () => {
     const held = (evt: Event) => evt.stopImmediatePropagation()
     document.addEventListener('error', held, true)
     try {
-      const { img } = await entryAt(['Mïmis', 'users'], ADDRESS)
-      expect(decodeURI(new URL(img.src).pathname)).toBe(`/api/picture/Mïmis/users/${ADDRESS}`)
+      const { img } = await entryAt(['people', 'users'], ADDRESS)
+      expect(decodeURI(new URL(img.src).pathname)).toBe(`/api/picture/people/users/${ADDRESS}`)
       expect(img.getAttribute('loading')).toBe('lazy')
     } finally {
       document.removeEventListener('error', held, true)
@@ -1740,95 +1739,11 @@ describe('the system’s folder (017 US1)', () => {
   })
 
   it('falls back to the folder icon once when an entry’s picture fails (019 R4)', async () => {
-    const { img } = await entryAt(['Mïmis', 'users'], ADDRESS)
+    const { img } = await entryAt(['people', 'users'], ADDRESS)
     img.dispatchEvent(new Event('error'))
     expect(img.getAttribute('src')).toBe(Folder)
     img.dispatchEvent(new Event('error'))
     expect(img.getAttribute('src')).toBe(Folder)
-  })
-
-  it.each(['icons', 'table'])('shows the root’s `Mïmis` last & inert, in the %s layout', async (layout) => {
-    settings.detailsView = layout as 'icons' | 'table'
-    const docs = { name: 'docs', ids: [2], parents: [1], contents: [], container: true, childCount: 0 }
-    const system = { name: 'Mïmis', ids: [9], parents: [], contents: [], container: true, childCount: 1, system: true as const }
-    listing.mockImplementation(() => Object.assign(
-      Promise.resolve<Listing>({ layers: [1], own: 1, contents: [], children: [docs, system] }),
-      { refresh },
-    ))
-    await render(FileBrowser, { props: { path: [] } })
-    const rows = await vi.waitFor(() => {
-      const rows = [...document.querySelectorAll<HTMLElement>('nav.details ul[data-screen="A"] > li, nav.details tbody tr')]
-      expect(rows).toHaveLength(2)
-      return rows
-    })
-    const [, last] = rows
-    expect(last.textContent).toContain('Mïmis')
-    expect(last.querySelector('[draggable="true"]')).toBeNull()
-    expect(last.getAttribute('draggable')).not.toBe('true')
-    const opened = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
-    last.dispatchEvent(opened)
-    expect(opened.defaultPrevented).toBe(false)
-    expect(rows[0].querySelector('[draggable="true"]') ?? rows[0].getAttribute('draggable')).toBeTruthy()
-    expect(drops.map(({ path }) => path().join('/'))).not.toContain('Mïmis')
-    vi.mocked(addFiles).mockClear()
-    last.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }))
-    expect(addFiles).not.toHaveBeenCalled()
-  })
-
-  /** The root listing, with `Mïmis` last, once shown. */
-  const rootMimis = async ({ icon = 'bafywell' }: { icon?: string | null } = {}) => {
-    const system = {
-      ...(icon ? { icon } : {}),
-      name: 'Mïmis', ids: [9], parents: [], contents: [], container: true, childCount: 2, system: true as const,
-    }
-    listing.mockImplementation(() => Object.assign(
-      Promise.resolve<Listing>({ layers: [1], own: 1, contents: [], children: [system] }),
-      { refresh },
-    ))
-    await render(FileBrowser, { props: { path: [] } })
-    return vi.waitFor(() => {
-      const row = document.querySelector<HTMLElement>(ROWS)
-      expect(row?.querySelector('img')).toBeTruthy()
-      return row!
-    })
-  }
-
-  it.each(['icons', 'table'])('pictures the root’s `Mïmis` by its icon, in the %s layout (019 FR-002)', async (layout) => {
-    settings.detailsView = layout as 'icons' | 'table'
-    const row = await rootMimis()
-    expect(row.querySelector('img')!.getAttribute('src')).toBe(toHTTP({ cid: 'bafywell' }))
-    if(layout === 'table') {
-      const [, children] = row.querySelectorAll('td.count')
-      expect(children.textContent).toBe('')
-    }
-  })
-
-  it('falls back to the folder icon when `Mïmis`’s picture fails (019 FR-004)', async () => {
-    const img = (await rootMimis()).querySelector('img')!
-    img.dispatchEvent(new Event('error'))
-    expect(img.getAttribute('src')).toBe(Folder)
-  })
-
-  it('shows `Mïmis` as a folder when it has no icon (019 FR-004)', async () => {
-    expect((await rootMimis({ icon: null })).querySelector('img')!.getAttribute('src')).toBe(Folder)
-  })
-
-  it.each(['icons', 'table'])('pictures `users` by its icon, inert, in the %s layout (019 FR-002)', async (layout) => {
-    settings.detailsView = layout as 'icons' | 'table'
-    const { row, img } = await entryAt(['Mïmis'], 'users', { contents: [], icon: 'bafypeople' })
-    expect(img.getAttribute('src')).toBe(toHTTP({ cid: 'bafypeople' }))
-    expect(row.querySelector('[draggable="true"]')).toBeNull()
-  })
-
-  it('shows a Spot without an icon as a folder, asking for no picture', async () => {
-    const { img } = await entryAt(['Mïmis'], 'icons', { contents: [] })
-    expect(img.getAttribute('src')).toBe(Folder)
-  })
-
-  it('shows a file in `icons` as itself', async () => {
-    const contents = [{ id: 5, uuid: 'w1', type: 'image/svg+xml', cid: 'bafywell', size: 9, versions: 1, spot: 4 }]
-    const { img } = await entryAt(['Mïmis', 'icons'], 'home', { contents })
-    expect(img.getAttribute('src')).toBe(toHTTP({ cid: 'bafywell' }))
   })
 })
 
@@ -1878,7 +1793,7 @@ describe('a users list', () => {
 
 describe('walking into a user’s tree (017 US2)', () => {
   const B = `0x${'b2'.repeat(20)}`
-  const at = ['Mïmis', 'users', B, 'docs']
+  const at = ['people', 'users', B, 'docs']
   const pathOf = (anchor: HTMLAnchorElement) => decodeURI(new URL(anchor.href).pathname) + new URL(anchor.href).search
   const showing = async (result: unknown) => {
     published.mockReset()
@@ -1917,8 +1832,8 @@ describe('walking into a user’s tree (017 US2)', () => {
     })
     await vi.waitFor(() => expect(document.querySelector('.conglomeration')).not.toBeNull())
     expect([...document.querySelectorAll<HTMLAnchorElement>('.folders a')].map(pathOf))
-    .toEqual([`/Mïmis/users/${B}/docs/x/`])
+    .toEqual([`/people/users/${B}/docs/x/`])
     expect([...document.querySelectorAll<HTMLAnchorElement>('.conglomeration table.files a')].map(pathOf))
-    .toEqual([`/Mïmis/users/${B}/docs/f/?device=${DEVICE}&content=c1`])
+    .toEqual([`/people/users/${B}/docs/f/?device=${DEVICE}&content=c1`])
   })
 })

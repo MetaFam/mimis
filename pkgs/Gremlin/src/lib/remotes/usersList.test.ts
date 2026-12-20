@@ -88,10 +88,6 @@ vi.mock('#lib/server/blocks.js', async (importOriginal) => ({
   kuboBlocks: () => current.blocks,
 }))
 
-vi.mock('#lib/server/systemIcons.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#lib/server/systemIcons.js')>()),
-  storeIcons: async () => {},
-}))
 
 let rollback: () => Promise<void>
 let me: ReturnType<typeof testAccount>
@@ -136,6 +132,10 @@ afterEach(async () => {
 })
 
 describe('adding a users list', () => {
+  it('is the only way one appears: a new root lists nothing (2026-12-20)', async () => {
+    expect((await listing({ path: [] })).children).toEqual([])
+  })
+
   it('makes a Spot listing every known user, wherever it’s put', async () => {
     const other = testAccount().address
     await seedUser(current.source, { address: other.toLowerCase() })
@@ -161,7 +161,7 @@ describe('adding a users list', () => {
     expect(children.map(({ name }) => name)).toEqual(['guide'])
   })
 
-  it.each([['', 400], ['a/b', 400], ['Mïmis', 409]])('refuses the name %j', async (name, status) => {
+  it.each([['', 400], ['a/b', 400]])('refuses the name %j', async (name, status) => {
     await expect(addUsersList({ path: [], name })).rejects.toMatchObject({ status })
   })
 

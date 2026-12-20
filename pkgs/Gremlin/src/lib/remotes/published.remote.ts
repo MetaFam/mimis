@@ -6,12 +6,9 @@ import { rethrow } from '#lib/server/errors.js'
 import { g, layerOf, ownAddress } from '#lib/server/janusgraph.js'
 import { crossing } from '#lib/server/listing.js'
 import { publishedVersionsAt } from '#lib/server/published.js'
-import { SYSTEM } from '#lib/names.js'
 import {
-  followed, locate, refusable, run, walkInto, type Ended,
+  followed, refusable, run, walkInto, type Ended,
 } from '#lib/server/programs.js'
-import { storeIcons } from '#lib/server/systemIcons.js'
-import { versionsOf } from '#lib/server/versions.js'
 
 export type {
   Conglomeration, Missing, PublishedListing, PublishedResult,
@@ -22,27 +19,19 @@ const author = v.pipe(v.string(), v.regex(/^0x[0-9a-fA-F]{40}$/), v.toLowerCase(
 const device = v.pipe(v.string(), v.regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/))
 const path = v.pipe(v.array(v.string()), v.maxLength(256))
 
-// Neither needs a session: they read only signed, content-addressed
-// blocks reachable from a recorded Update, which are public (R12), &
-// known users’ addresses, which are public too (017 R3).
+// With an author, neither needs a session: they read only signed,
+// content-addressed blocks reachable from a recorded Update, which are
+// public (R12).
 
-/**
- * What’s at `path`, which has no author: in the system’s folder, or
- * past a Spot of the session user’s whose entries a script computes.
- */
+/** What’s at `path`, which has no author: past a Spot of the session user’s whose entries a script computes. */
 async function authorless(
   { path, device }: { path: Array<string>, device?: string },
 ): Promise<Ended> {
   const source = g()
-  const system = path[0]?.normalize('NFC') === SYSTEM
-  const address = system ? null : await ownAddress()
-  if(!system && address == null) error(400, 'An author is needed.')
+  const address = await ownAddress()
+  if(address == null) error(400, 'An author is needed.')
   const found = await refusable(async () => {
-    if(system) {
-      await storeIcons()
-      return locate({ source, path })
-    }
-    const crossed = await crossing({ source, from: layerOf(address!, source), path })
+    const crossed = await crossing({ source, from: layerOf(address, source), path })
     if(!crossed) error(400, 'An author is needed.')
     return run({ source, ...crossed })
   })
@@ -52,8 +41,8 @@ async function authorless(
 
 /**
  * What `author` published at `path`, from `device` or, without it,
- * every one; or, with no `author`, what `path` leads to in `/Mïmis/`,
- * or through a script in the session user’s own tree.
+ * every one; or, with no `author`, what `path` leads to through a
+ * script in the session user’s own tree.
  */
 export const published = query(
   v.object({ author: v.optional(author), device: v.optional(device), path }),
@@ -92,9 +81,7 @@ export const publishedVersions = query(
         if(device == null) error(400, 'A device is needed.')
         return await publishedVersionsAt({ source, blocks, device, content, ...ended.within })
       }
-      const held = 'contents' in result ? result.contents.find(({ uuid }) => uuid === content) : undefined
-      if(!held) error(404, `/${path.join('/')}/ holds no versions.`)
-      return await versionsOf({ source, content: held.id })
+      error(404, `/${path.join('/')}/ holds no versions.`)
     } catch(err) {
       rethrow('Published Versions', err)
     }

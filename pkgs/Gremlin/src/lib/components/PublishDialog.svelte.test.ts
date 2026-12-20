@@ -2,13 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-svelte'
 import { error } from '@sveltejs/kit'
 import { userEvent } from 'vitest/browser'
+import settings from '#lib/settings.svelte.js'
 import PublishDialog from './PublishDialog.svelte'
 
 const ME = '0xB0B0000000000000000000000000000000000001'
 
 const {
-  pending, stage, preparePublish, commitPublish, signTypedData, getConnection,
+  pending, stage, preparePublish, commitPublish, signTypedData, getConnection, mirror,
 } = vi.hoisted(() => ({
+  mirror: vi.fn(),
   pending: vi.fn(),
   stage: vi.fn(),
   preparePublish: vi.fn(),
@@ -22,6 +24,8 @@ vi.mock('#lib/remotes/stage.remote.js', () => ({ stage }))
 vi.mock('#lib/remotes/preparePublish.remote.js', () => ({ preparePublish }))
 vi.mock('#lib/remotes/commitPublish.remote.js', () => ({ commitPublish }))
 vi.mock('@wagmi/core', () => ({ signTypedData, getConnection }))
+vi.mock('#lib/mirror.js', () => ({ mirror }))
+vi.mock('#lib/ipfs.js', async (actual) => ({ ...await actual(), getIPFS: () => ({ local: true }) }))
 vi.mock('#lib/appkit.js', () => ({ getWagmiAdapter: () => ({ wagmiConfig: {} }) }))
 
 const spot = (id: number, path: Array<string>, extra = {}) => ({
@@ -63,6 +67,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  settings.useKubo = false
   document.body.innerHTML = ''
   vi.clearAllMocks()
 })
@@ -191,6 +196,32 @@ describe('PublishDialog', () => {
     await vi.waitFor(() => expect(status()).toBe('Publish cancelled. Your changes are still pending.'))
     expect(commitPublish).not.toHaveBeenCalled()
     expect(button('Publish').disabled).toBe(false)
+  })
+
+  describe('with a local Kubo (014 FR-002)', () => {
+    const UPDATE = 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy'
+    const publish = async () => {
+      commitPublish.mockResolvedValue({ cid: UPDATE, sequence: 3, device: 'd1' })
+      await open()
+      await vi.waitFor(() => expect(button('Publish').disabled).toBe(false))
+      button('Publish').click()
+      await vi.waitFor(() => expect(status()).toContain('Published Update 3:'))
+    }
+
+    it('mirrors & announces the Update from it when one is in use', async () => {
+      settings.useKubo = true
+      await publish()
+      await vi.waitFor(() => expect(mirror).toHaveBeenCalledOnce())
+      const [{ ipfs, cid, ...rest }] = mirror.mock.calls[0]
+      expect(ipfs).toEqual({ local: true })
+      expect(cid.toString()).toBe(UPDATE)
+      expect(rest).toEqual({ author: typedData.message.author, device: 'd1', sequence: 3 })
+    })
+
+    it('leaves it alone when none is in use', async () => {
+      await publish()
+      expect(mirror).not.toHaveBeenCalled()
+    })
   })
 
   it('shows the published Update’s address & the comment, as unsigned', async () => {

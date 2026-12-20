@@ -5,7 +5,15 @@ import { flushSync } from 'svelte'
 import { error } from '@sveltejs/kit'
 import type { Listing } from '#lib/remotes/listing.remote.js'
 
-const { listing, searchSpots, receiveUpdate, moved, published, myDevice, state } = vi.hoisted(() => ({
+const { listing, searchSpots, receiveUpdate, moved, published, myDevice, pending, changes, state } = vi.hoisted(() => {
+  const changes = { staged: 1, unstaged: 0 }
+  const spots = (count: number) => Array.from({ length: count }, (_, idx) => ({ path: [`p${idx}`] }))
+  return {
+  changes,
+  pending: vi.fn(() => {
+    const now = { staged: spots(changes.staged), unstaged: spots(changes.unstaged) }
+    return Object.assign(Promise.resolve(now), { refresh: vi.fn(async () => {}) })
+  }),
   state: { page: { params: { path: 'a' }, url: new URL('http://localhost/a/') } },
   published: vi.fn<(where: { author: string, device?: string, path: Array<string> }) => Promise<unknown>>(() => Promise.resolve({
     head: 'bafyHead',
@@ -30,7 +38,8 @@ const { listing, searchSpots, receiveUpdate, moved, published, myDevice, state }
     ],
     more: false,
   })),
-}))
+}
+})
 
 vi.mock('#lib/components/SIWE.svelte', () => import('#lib/components/SIWE.stub.svelte'))
 vi.mock('#lib/remotes/listing.remote.js', () => ({ listing }))
@@ -39,6 +48,7 @@ vi.mock('#lib/remotes/addUsersList.remote.js', () => ({ addUsersList: vi.fn() })
 vi.mock('#lib/remotes/myDevice.remote.js', () => ({ myDevice }))
 vi.mock('#lib/remotes/searchSpots.remote.js', () => ({ searchSpots }))
 vi.mock('#lib/remotes/receiveUpdate.remote.js', () => ({ receiveUpdate }))
+vi.mock('#lib/remotes/pending.remote.js', () => ({ pending }))
 vi.mock('#lib/remotes/notices.remote.js', () => ({
   notices: vi.fn(() => Object.assign(
     Promise.resolve(Array.from({ length: moved.count }, (_, idx) => ({
@@ -229,6 +239,58 @@ describe('the actions menu', () => {
     expect(item('Export to CAR')).toBeUndefined()
     expect(item('Export to CBOR-DAG')).toBeUndefined()
     expect(item('Export to CSV')).toBeDefined()
+  })
+
+  it('disables “Publish…” with nothing to publish', async () => {
+    document.body.innerHTML = ''
+    Object.assign(changes, { staged: 0, unstaged: 0 })
+    try {
+      await render(Page)
+      await vi.waitFor(() => expect(item('Publish…')!.disabled).toBe(true))
+      expect(item('Add Directory')!.disabled).toBe(false)
+    } finally {
+      Object.assign(changes, { staged: 1, unstaged: 0 })
+    }
+  })
+
+  it('offers “Publish…” for unstaged changes too', async () => {
+    document.body.innerHTML = ''
+    Object.assign(changes, { staged: 0, unstaged: 2 })
+    try {
+      await render(Page)
+      await vi.waitFor(() => expect(item('Publish…')!.disabled).toBe(false))
+    } finally {
+      Object.assign(changes, { staged: 1, unstaged: 0 })
+    }
+  })
+
+  it('offers “Publish…” once entries are added after the page loads', async () => {
+    document.body.innerHTML = ''
+    Object.assign(changes, { staged: 0, unstaged: 0 })
+    try {
+      await render(Page)
+      await vi.waitFor(() => expect(item('Publish…')!.disabled).toBe(true))
+      changes.unstaged = 1
+      document.querySelector<HTMLElement>('#actions')!.showPopover()
+      await vi.waitFor(() => expect(item('Publish…')!.disabled).toBe(false))
+    } finally {
+      Object.assign(changes, { staged: 1, unstaged: 0 })
+    }
+  })
+
+  it('offers “Publish…” when what’s pending can’t be read', async () => {
+    document.body.innerHTML = ''
+    pending.mockImplementationOnce(() => Object.assign(
+      Promise.reject(new Error('Pending: down')), { refresh: vi.fn(async () => {}) },
+    ))
+    Object.assign(changes, { staged: 0, unstaged: 0 })
+    try {
+      await render(Page)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(item('Publish…')!.disabled).toBe(false)
+    } finally {
+      Object.assign(changes, { staged: 1, unstaged: 0 })
+    }
   })
 
   it('disables “Publish…” without a session', async () => {
@@ -490,7 +552,8 @@ const at = async (url: string, Component: Parameters<typeof render>[0] = Page) =
   await render(Component)
 }
 const navigation = async () => vi.mocked(await import('$app/navigation'))
-const TREE_CHANGING = ['Add Directory', 'Import Files', 'Import Directory', 'Publish…', 'Record Update']
+/** Changes the signed-in user’s own tree, wherever they are (2026-12-20). */
+const OWN_TREE = ['Add Directory', 'Add Users List', 'Import Files', 'Import Directory', 'Publish…']
 
 describe('a published link (US2)', () => {
   afterEach(() => {
@@ -504,7 +567,15 @@ describe('a published link (US2)', () => {
     await vi.waitFor(() => expect(published).toHaveBeenCalledWith({ author: AUTHOR, device: DEVICE, path: ['docs'] }))
     await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
     expect(listing).not.toHaveBeenCalled()
-    for(const name of TREE_CHANGING) expect(action(name)).toBeUndefined()
+    expect(action('Record Update')).toBeUndefined()
+  })
+
+  it('still offers changing the own tree with a session', async () => {
+    await at(`/docs/?author=${AUTHOR}&device=${DEVICE}`)
+    await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
+    for(const name of OWN_TREE) {
+      await vi.waitFor(() => expect(action(name)?.disabled).toBe(false))
+    }
   })
 
   it('shows a compact welcome without a session, mounting one wallet (FR-015, R2)', async () => {
@@ -606,7 +677,8 @@ describe('a link with no device (US6)', () => {
     session.me = null
     await at(`/docs/?author=${AUTHOR}`)
     await vi.waitFor(() => expect(published).toHaveBeenCalledWith({ author: AUTHOR, path: ['docs'] }))
-    for(const name of TREE_CHANGING) expect(action(name)).toBeUndefined()
+    for(const name of OWN_TREE) await vi.waitFor(() => expect(action(name)?.disabled).toBe(true))
+    expect(action('Record Update')).toBeUndefined()
     await vi.waitFor(() => expect(document.querySelector('.welcome.compact')).not.toBeNull())
   })
 })
@@ -700,13 +772,28 @@ describe('a session that ends (US5)', () => {
 
 describe('a walk into a user’s tree (017 US2)', () => {
   const B = `0x${'b2'.repeat(20)}`
-  const walked = ['Mïmis', 'users', B, 'docs']
+  const walked = ['people', 'users', B, 'docs']
   const hrefs = () => [...document.querySelectorAll<HTMLAnchorElement>('#crumbs ol > li > a')].map((anchor) => {
     const url = new URL(anchor.href)
     return decodeURI(url.pathname) + url.search
   })
 
+  // A users list at /people/users/ in the visitor’s own tree.
+  beforeEach(() => {
+    const own = listing.getMockImplementation()!
+    listing.mockImplementation((where) => (
+      where && where.path.length > 2
+      ? Object.assign(Promise.resolve<Listing>({ layers: [], own: null, contents: [], children: [], walks: true }), { refresh: vi.fn() })
+      : own(where)
+    ))
+  })
+
   afterEach(() => {
+    listing.mockReset()
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({ layers: [1], own: 1, contents: [], children: [] }),
+      { refresh: vi.fn() },
+    ))
     state.page.url = new URL('http://localhost/a/')
     state.page.params.path = 'a'
     published.mockReset()
@@ -727,24 +814,16 @@ describe('a walk into a user’s tree (017 US2)', () => {
     await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
     // Only the menu’s check of whether the signed-in user’s own path is published.
     expect(published.mock.calls.filter(([{ author }]) => author != null && author !== '0xabc')).toEqual([])
-    expect(listing).not.toHaveBeenCalled()
-    expect(hrefs()).toEqual(['/', '/Mïmis/', '/Mïmis/users/', `/Mïmis/users/${B}/`, `/Mïmis/users/${B}/docs/`])
+    expect(hrefs()).toEqual(['/', '/people/', '/people/users/', `/people/users/${B}/`, `/people/users/${B}/docs/`])
     const user = document.querySelectorAll<HTMLAnchorElement>('#crumbs ol > li > a')[3]
     expect(user.textContent!.trim()).toBe('0xb2b2…b2b2/')
     expect(user.title).toBe(B)
     expect(document.querySelector('#crumbs button.rename')).toBeNull()
-    for(const name of TREE_CHANGING) expect(action(name)).toBeUndefined()
-  })
-
-  it('offers a visitor the compact sign-in above it', async () => {
-    session.me = null
-    await at(`/${walked.join('/')}/`)
-    await vi.waitFor(() => expect(document.querySelector('.welcome.compact')).not.toBeNull())
-    await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
+    for(const name of OWN_TREE) await vi.waitFor(() => expect(action(name)?.disabled).toBe(false))
   })
 
   it('shows a program’s failure as text, & the own tree after it', async () => {
-    const message = 'Published: "The program at /Mïmis/users/ failed: boom"'
+    const message = 'Published: "The program at /people/users/ failed: boom"'
     published.mockImplementation(() => Promise.reject(error(500, message)))
     await at(`/${walked.join('/')}/`)
     await vi.waitFor(() => expect(document.querySelector('h1')?.textContent).toBe(message))

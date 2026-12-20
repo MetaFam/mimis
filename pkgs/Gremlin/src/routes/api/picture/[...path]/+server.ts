@@ -1,9 +1,8 @@
 import { error, isHttpError } from '@sveltejs/kit'
 import { toHTTP } from '#lib/gateway.js'
-import { SYSTEM } from '#lib/names.js'
 import { kuboBlocks } from '#lib/server/blocks.js'
 import { g } from '#lib/server/janusgraph.js'
-import { isInstalled, locate, pictureOf, run } from '#lib/server/programs.js'
+import { isInstalled, pictureOf, run } from '#lib/server/programs.js'
 import { publishedAt } from '#lib/server/published.js'
 import { Settings } from '#lib/settings.svelte.js'
 import type { RequestHandler } from './$types'
@@ -11,16 +10,14 @@ import type { RequestHandler } from './$types'
 const NONE = 'No picture.'
 
 /**
- * The picture of whoever `path` leads to, in the system’s folder or
- * after a script’s name: their published root’s, if it’s an image.
+ * The picture of whoever `path`, after a script’s name, leads to:
+ * their published root’s, if it’s an image.
  */
 export const GET: RequestHandler = async ({ params, cookies }) => {
   const path = params.path.split('/').filter(Boolean)
-  const system = path[0]?.normalize('NFC') === SYSTEM
-  if(!system && !isInstalled(path[0])) error(400, `“/${params.path}” is neither in the system’s folder nor a script’s.`)
+  if(!isInstalled(path[0])) error(400, `“/${params.path}” isn’t a script’s.`)
   const source = g()
-  const asked = system ? locate({ source, path }) : run({ source, script: path[0], at: [path[0]], rest: path.slice(1) })
-  const found = await asked.catch((err) => {
+  const found = await run({ source, script: path[0], at: [path[0]], rest: path.slice(1) }).catch((err) => {
     if(isHttpError(err) && err.status < 500) error(404, NONE)
     throw err
   })

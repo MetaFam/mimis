@@ -7,6 +7,11 @@ services:
       - path: .env.local
         required: false
 
+  kubo:
+    ports: !override
+      - "4001:4001"
+      - "4001:4001/udp"
+
   caddy:
     image: caddy:latest
     container_name: mimis-caddy
@@ -19,8 +24,14 @@ services:
     volumes:
       - ./config/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
+    environment:
+      - KUBO_HOST=${KUBO_HOST:-kubo.localhost}
+      - KUBO_USERNAME=${KUBO_USERNAME:-mimis}
+      - KUBO_PASSWORD_HASH=${KUBO_PASSWORD_HASH:-}
     depends_on:
       janusgraph:
+        condition: service_healthy
+      kubo:
         condition: service_healthy
 
 volumes:

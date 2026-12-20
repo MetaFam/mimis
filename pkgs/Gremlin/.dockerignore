@@ -1,0 +1,9 @@
+node_modules
+build
+.svelte-kit
+.vercel
+.wrangler
+editor
+test-results
+.env
+.env.*

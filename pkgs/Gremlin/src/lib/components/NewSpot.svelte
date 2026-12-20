@@ -19,7 +19,7 @@
       const form = evt.currentTarget as HTMLFormElement
       const formData = new FormData(form)
       const terminal = formData.getAll('path') as Array<string>
-      const containerId = await spotId({ path: container })
+      const containerId = await spotId({ path: container, create: true })
       await upsertSpot({ containerId, subdirectory: terminal })
       void listing({ path: container }).refresh()
       self.requestClose()

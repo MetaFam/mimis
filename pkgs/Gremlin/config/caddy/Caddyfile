@@ -2,6 +2,16 @@ janus.mimis.dhappy.org {
 	reverse_proxy janusgraph:8182
 }
 
+# Kubo’s RPC, for the site on Vercel, which signs in with the server’s
+# private KUBO_USERNAME & KUBO_PASSWORD. KUBO_PASSWORD_HASH is
+# `caddy hash-password` of that password.
+{$KUBO_HOST} {
+	basic_auth {
+		{$KUBO_USERNAME} {$KUBO_PASSWORD_HASH}
+	}
+	reverse_proxy kubo:5001
+}
+
 localhost:8183 {
     @options method OPTIONS
     handle @options {

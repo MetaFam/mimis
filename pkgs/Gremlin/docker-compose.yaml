@@ -22,6 +22,42 @@ services:
       retries: 5
       start_period: 60s
 
+  kubo:
+    image: ipfs/kubo:v0.43.2
+    container_name: mimis-kubo
+    restart: unless-stopped
+    ports:
+      - "4001:4001"
+      - "4001:4001/udp"
+      - "127.0.0.1:5001:5001"
+    volumes:
+      - ./config/kubo:/container-init.d:ro
+      - kubo-data:/data/ipfs
+    healthcheck:
+      test: ["CMD-SHELL", "ipfs pubsub ls > /dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  mimis-peer:
+    build:
+      context: .
+      dockerfile: config/peer/Dockerfile
+    container_name: mimis-peer
+    restart: unless-stopped
+    environment:
+      - PUBLIC_JANUSGRAPH_URL=ws://janusgraph:8182/gremlin
+      - KUBO_API=http://kubo:5001/api/v0
+    env_file:
+      - path: .env.peer
+        required: false
+    depends_on:
+      janusgraph:
+        condition: service_healthy
+      kubo:
+        condition: service_healthy
+
   graph-explorer:
     image: public.ecr.aws/neptune/graph-explorer:latest
     ports:
@@ -44,4 +80,5 @@ services:
 
 volumes:
   janusgraph-data:
+  kubo-data:
   # openvscode-data:

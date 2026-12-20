@@ -438,7 +438,7 @@ export async function publishTree(
     ...fields, signature: hexToBytes(await account.signTypedData(typedDataFor(fields))), createdAt: now,
   })
   const cid = await blocks.put(bytes)
-  await recordUpdate({ source, blocks, cid: cid.toString(), now })
+  await recordUpdate({ source, blocks, cid: cid.toString(), now, via: 'record' })
   return fields.device
 }
 

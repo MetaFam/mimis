@@ -1,27 +1,21 @@
 <!--
 Sync Impact Report
-- Version: template → 1.0.0 (initial ratification)
-- Principles: I. Public Collaboration · II. Succinct Code · III. Thorough Tests (NON-NEGOTIABLE) · IV. Minimal Comments
-- Added sections: Technology Constraints · Development Workflow · Governance
-- Removed sections: Principle 5 slot (four principles suffice)
-- Templates:
-  ✅ .specify/templates/tasks-template.md — tests mandatory, not optional
-  ✅ .claude/skills/speckit-tasks/SKILL.md — tests mandatory, not optional
-  ✅ .specify/templates/plan-template.md — Constitution Check gates filled per plan by /speckit-plan; no change
-  ✅ .specify/templates/spec-template.md — already requires testable scenarios; no change
-- Deferred TODOs:
-  TODO(TEST_RUNNER): no test runner is installed yet; adopt Vitest + `pnpm test` before the next feature merges
+- Version: 1.0.0 → 1.1.0 (MINOR: Principle I materially expanded)
+- Modified principles: I. Public Collaboration — allows an operator-chosen identity attester (e.g. Human Passport) to gate which new authors a deployment admits, under limits
+- Added/removed sections: none
+- Templates: plan-template.md, spec-template.md, tasks-template.md, speckit skills — no change needed (Constitution Check reads principles from this file)
+- Prompted by: specs/014-gossip-published-updates (C1 in /speckit-analyze, 2026-12-20)
+- Deferred TODOs: TODO(TEST_RUNNER) carried over from 1.0.0
 -->
-
 # Mïmis Constitution
 
 ## Core Principles
 
 ### I. Public Collaboration
 
-Mïmis is a public file collaboration interface. All content is public and content-addressed on IPFS; every published change MUST be attributable to a signing Ethereum account. Contributions MUST add to the graph, never destroy: new versions link to prior ones via `PREVIOUS`, and others' trees are layered in through union mounts rather than copied or overwritten. Features MUST NOT store private data or assume a trusted central server.
+Mïmis is a public file collaboration interface. All content is public and content-addressed on IPFS; every published change MUST be attributable to a signing Ethereum account. Contributions MUST add to the graph, never destroy: new versions link to prior ones via `PREVIOUS`, and others' trees are layered in through union mounts rather than copied or overwritten. Features MUST NOT store private data or assume a trusted central server. The one exception: a deployment MAY consult an identity attester its operator chooses, such as Human Passport, to decide which authors new to its graph it admits. The attester's failure or absence MUST only defer admission, never block publishing, reading, or verifying, and authors already admitted MUST NOT depend on it.
 
-Rationale: a shared graph is only trustworthy when anyone can read it, verify who wrote it, and recover what came before.
+Rationale: a shared graph is only trustworthy when anyone can read it, verify who wrote it, and recover what came before. Admission control against Sybil floods is a local, replaceable policy, not a dependency of the graph itself.
 
 ### II. Succinct Code
 
@@ -58,4 +52,4 @@ Rationale: comments drift from code; tests and names do not.
 
 This constitution supersedes other practices. Amendments are made through `/speckit-constitution`, recorded in the Sync Impact Report, and propagated to dependent templates in the same change. Versioning is semantic: MAJOR for removing or redefining a principle, MINOR for adding a principle or materially expanding guidance, PATCH for clarifications. Every plan's Constitution Check and every review MUST verify compliance.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-17 | **Last Amended**: 2026-11-17
+**Version**: 1.1.0 | **Ratified**: 2026-11-17 | **Last Amended**: 2026-12-20

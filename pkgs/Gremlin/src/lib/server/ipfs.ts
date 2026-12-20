@@ -1,11 +1,11 @@
-import { create as ipfsFactory } from 'kubo-rpc-client'
 import type { Version } from 'multiformats'
+import { KUBO_PASSWORD, KUBO_USERNAME } from '$app/env/private'
 import settings from '#lib/settings.svelte.js'
+import { kuboClient } from '#lib/server/kubo.js'
 
-export function getIPFS() {
-  const url = settings.ipfsAPI.replace(/\/+$/, '')
-  return ipfsFactory({ url })
-}
+export const getIPFS = () => kuboClient({
+  url: settings.ipfsAPI, username: KUBO_USERNAME, password: KUBO_PASSWORD,
+})
 
 export async function catBytes(cid: string) {
   const ipfs = getIPFS()

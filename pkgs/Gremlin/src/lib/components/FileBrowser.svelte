@@ -247,11 +247,11 @@
   const OWN = 'Its own Contents'
 
   function tileFor(
-    { name, ids: [id], parents: [from], contents, moved, childCount, system, icon, script }: Child
+    { name, ids: [id], parents: [from], contents, moved, childCount, script }: Child
   ) {
     const { best, ...face } = faceOf(contents, name)
     /** Neither moved, changed nor added to. */
-    const fixed = published != null || system === true
+    const fixed = published != null
     const editable = {
       target: [...path, name],
       tile: { name, id, from, ...(moved ? { moved } : {}) },
@@ -260,7 +260,6 @@
     }
     return {
       ...face,
-      ...(icon ? { src: toHTTP({ cid: icon }) } : {}),
       ...(script && !best ? { src: People } : {}),
       key: name,
       own: false,
@@ -271,12 +270,12 @@
       go: enter,
       menu: (fixed ? undefined : menuFor(editable)) as ((evt: MouseEvent) => void) | undefined,
       drag: (fixed ? null : { kind: 'spot', id, from }) as Drag | null,
-      childCount: (system || script ? null : childCount) as number | null,
+      childCount: (script ? null : childCount) as number | null,
       moved,
       named: name as string | null,
       moves: true,
       fixed,
-      fallback: (system ? Folder : null) as string | null,
+      fallback: null as string | null,
       nests: script == null,
     }
   }
@@ -311,13 +310,13 @@
 
   type Shown = ReturnType<typeof tileFor>
 
-  /** Where the picture of whoever `at` leads to, in the system’s folder or after a script’s name, is served. */
+  /** Where the picture of whoever `at`, after a script’s name, leads to is served. */
   const pictureURL = (at: Array<string>) => (
     resolve('/api/picture/[...path]', { path: at.map(encodeURIComponent).join('/') })
   )
 
-  /** An entry in the system’s folder, or one a Program computes: inert, & opened by its name. */
-  function entryTile({ name, contents, icon, by }: Entry & { by?: string }): Shown {
+  /** An entry a script computes: inert, & opened by its name. */
+  function entryTile({ name, contents, by }: Entry & { by?: string }): Shown {
     const { type, size, choices, src } = faceOf(contents ?? [], name)
     const at = [...path, name]
     return {
@@ -338,14 +337,14 @@
       named: name,
       moves: false,
       fixed: true,
-      src: icon ? toHTTP({ cid: icon }) : contents ? src : pictureURL(by ? [by, name] : at),
+      src: contents ? src : pictureURL(by ? [by, name] : at),
       alt: name,
       fallback: Folder,
       nests: false,
     }
   }
 
-  // Only the system’s & computed entries fall back, so a file’s broken image still looks broken.
+  // Only computed entries fall back, so a file’s broken image still looks broken.
   const fallBack = (fallback: string | null) => (evt: Event) => {
     const img = evt.currentTarget as HTMLImageElement
     if(fallback && img.getAttribute('src') !== fallback) img.src = fallback

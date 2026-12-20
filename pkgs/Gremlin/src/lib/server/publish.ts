@@ -417,17 +417,18 @@ export async function commit(
       )
       .property('sequence', plan.sequence)
       .property('head', cid.toString())
+      .property('local', true)
       .id()
       .next()
     )
     if(guarded == null) throw error(409, LOST)
     await apply({ source, plan, now })
-    await recordUpdate({ source, blocks, cid: cid.toString(), now })
+    await recordUpdate({ source, blocks, cid: cid.toString(), now, via: 'publish' })
   } catch(err) {
     await blocks.unpin(cid)
     throw err
   }
-  return { cid: cid.toString(), sequence: plan.sequence, previous: update.previous }
+  return { cid: cid.toString(), sequence: plan.sequence, previous: update.previous, device: plan.device.uuid }
 }
 
 // How BerkeleyDB JE & JanusGraph’s locks fail the loser when two
@@ -460,5 +461,5 @@ export async function commitInTransaction(
       console.warn({ 'Unpinning a superseded Update failed': err })
     })
   }
-  return { cid: result.cid, sequence: result.sequence }
+  return { cid: result.cid, sequence: result.sequence, device: result.device }
 }

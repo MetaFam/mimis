@@ -1,10 +1,14 @@
 <script lang="ts">
   import { isHttpError } from '@sveltejs/kit'
+  import { CID } from 'multiformats/cid'
   import { getConnection, signTypedData } from '@wagmi/core'
   import FoldingList from './FoldingList.svelte'
   import { toHTTP } from '#lib'
   import { below, FOLD_OVER, nest, type Row } from '#lib/pendingTree.js'
   import { getWagmiAdapter } from '#lib/appkit.js'
+  import { getIPFS } from '#lib/ipfs.js'
+  import { mirror } from '#lib/mirror.js'
+  import settings from '#lib/settings.svelte.js'
   import { pending } from '#lib/remotes/pending.remote.js'
   import { stage } from '#lib/remotes/stage.remote.js'
   import { preparePublish } from '#lib/remotes/preparePublish.remote.js'
@@ -99,10 +103,15 @@
         status = say('Publish cancelled. Your changes are still pending.')
         return
       }
-      const { cid, sequence } = (
+      const { cid, sequence, device } = (
         await commitPublish({ plan: prepared.plan, signature })
       )
       status = { kind: 'published', cid, sequence, comment }
+      if(settings.useKubo) {
+        void mirror({
+          ipfs: getIPFS(), cid: CID.parse(cid), author: typedData.message.author, device, sequence,
+        })
+      }
       lists = pending()
     } catch(err) {
       status = say(messageOf(err))

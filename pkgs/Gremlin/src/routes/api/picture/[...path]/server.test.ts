@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import gremlin from 'gremlin'
 import { isHttpError } from '@sveltejs/kit'
-import { v7 as uuidV7 } from 'uuid'
 import { getAddress } from 'viem'
 import { toHTTP } from '#lib/gateway.js'
-import { systemSpot } from '#lib/server/programs.js'
 import { publishedAt } from '#lib/server/published.js'
 import {
   memoryBlocks, publishTree, seedTree, seedUser, testAccount, transaction,
@@ -13,8 +10,6 @@ import { cidFor } from '#lib/updates.js'
 import { GET } from './+server.js'
 
 type Source = ReturnType<typeof transaction>['source']
-
-const { statics: __ } = gremlin.process
 
 const { current, test } = vi.hoisted(() => {
   const current = {
@@ -27,13 +22,14 @@ const { current, test } = vi.hoisted(() => {
   return { current, test }
 })
 
-// Only `/Mïmis/test/…` runs the test script; the rest keep the installed ones.
+// Only `test/…` runs the test script; the rest keep the installed ones.
 vi.mock('#lib/server/programs.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('#lib/server/programs.js')>()
   return {
     ...actual,
-    locate: (args: Parameters<typeof actual.locate>[0]) => (
-      actual.locate(args.path[1]?.normalize('NFC') === 'test' ? { ...args, scripts: { test } } : args)
+    isInstalled: (script: string) => script === 'test' || actual.isInstalled(script),
+    run: (args: Parameters<typeof actual.run>[0]) => (
+      actual.run(args.script === 'test' ? { ...args, scripts: { test } } : args)
     ),
   }
 })
@@ -77,7 +73,7 @@ const publish = async (account: ReturnType<typeof testAccount>, contents: Array<
   publishTree({ source: current.source, blocks: current.blocks, account, tree: { docs: await cid('docs') }, contents })
 )
 
-const users = (address: string) => `Mïmis/users/${address}`
+const users = (address: string) => `users/${address}`
 
 /** The redirect’s target, after checking it’s one that’s never cached. */
 const redirected = (response: Response | number) => {
@@ -107,20 +103,8 @@ describe('GET /api/picture/… (019 R3)', () => {
     expect(redirected(await pictureAt(users(A.address), cookies))).toBe(`http://${picture}.ipfs.example:8888/`)
   })
 
-  it('finds the same picture after a script’s name, for a users list anywhere', async () => {
-    const A = testAccount()
-    const picture = await cid('picture')
-    await publish(A, [{ cid: picture, type: 'image/png' }])
-    expect(redirected(await pictureAt(`users/${A.address}`))).toBe(toHTTP({ cid: picture }))
+  it('has no picture for the script’s own name, which isn’t a walk', async () => {
     expect(await pictureAt('users')).toBe(404)
-    expect(await pictureAt('users/0xnope')).toBe(404)
-  })
-
-  it('reads the path in either normal form', async () => {
-    const A = testAccount()
-    const picture = await cid('picture')
-    await publish(A, [{ cid: picture, type: 'image/svg+xml' }])
-    expect(redirected(await pictureAt(users(A.address).normalize('NFD')))).toBe(toHTTP({ cid: picture }))
   })
 
   it.each([
@@ -157,10 +141,6 @@ describe('GET /api/picture/… (019 R3)', () => {
     expect(redirected(await pictureAt(users(A.address)))).toBe(toHTTP({ cid: newer }))
   })
 
-  it.each(['Mïmis/users', 'Mïmis/nope', 'Mïmis'])('has no picture for %s, which isn’t a walk', async (path) => {
-    expect(await pictureAt(path)).toBe(404)
-  })
-
   it.each([
     ['an invalid address', () => '0xnope'],
     ['an unknown user', () => testAccount().address],
@@ -168,7 +148,7 @@ describe('GET /api/picture/… (019 R3)', () => {
     expect(await pictureAt(users(address()))).toBe(404)
   })
 
-  it.each(['docs/x', 'Mimis/users'])('refuses %s, outside the system’s folder', async (path) => {
+  it.each(['docs/x', 'Mïmis/users'])('refuses %s, which isn’t after a script’s name', async (path) => {
     expect(await pictureAt(path)).toBe(400)
   })
 
@@ -178,32 +158,9 @@ describe('GET /api/picture/… (019 R3)', () => {
     current.blocks.store.clear()
     expect(await pictureAt(users(A.address))).toBe(504)
   })
-
-  it('passes on a 500 for a program whose script isn’t installed', async () => {
-    await (
-      current.source.V(await systemSpot(current.source))
-      .addE('CONTAINS')
-      .to(__.addV('Program').property('script', 'none').property('uuid', uuidV7()))
-      .property('path', 'none')
-      .property('uuid', uuidV7())
-      .toList()
-    )
-    expect(await pictureAt('Mïmis/none/x')).toBe(500)
-  })
 })
 
-describe('another program’s entries (019 US3)', () => {
-  beforeEach(async () => {
-    await (
-      current.source.V(await systemSpot(current.source))
-      .addE('CONTAINS')
-      .to(__.addV('Program').property('script', 'test').property('uuid', uuidV7()))
-      .property('path', 'test')
-      .property('uuid', uuidV7())
-      .toList()
-    )
-  })
-
+describe('another script’s entries (019 US3)', () => {
   it('shows the owner’s picture for any walk into their tree, & none elsewhere', async () => {
     const A = testAccount()
     const B = testAccount()
@@ -220,10 +177,10 @@ describe('another program’s entries (019 US3)', () => {
       more: { list: [] },
     }
     for(const name of ['pic', 'deep']) {
-      expect(redirected(await pictureAt(`Mïmis/test/${name}`))).toBe(toHTTP({ cid: picture }))
+      expect(redirected(await pictureAt(`test/${name}`))).toBe(toHTTP({ cid: picture }))
     }
     for(const name of ['bare', 'more']) {
-      expect(await pictureAt(`Mïmis/test/${name}`)).toBe(404)
+      expect(await pictureAt(`test/${name}`)).toBe(404)
     }
   })
 })
