@@ -13,6 +13,7 @@
 ### Session 2026-12-20
 
 - Q: Which peers join gossipsub to announce and collect Updates? → A: An always-on, server-side peer for each Mïmis deployment, running beside its graph and storage node. Publishing announces through it, and it collects into that deployment's graph. Browsers don't join the channel.
+- Q: Which devices' latest Updates does each peer re-announce? → A: Only those of devices that publish through its own deployment. A peer that joins asks the peers it connects to, once, for the latest Update of every device they have recorded, and verifies each reply like an announcement (FR-015).
 
 ## Context
 
@@ -43,18 +44,20 @@ An author publishes through one Mïmis deployment. Without copying or sending an
 
 ### User Story 2 - Peers that join later catch up (Priority: P2)
 
-The broadcast channel keeps no history, so a peer that was offline when an author published would never hear of it. Each peer therefore re-announces the latest Update of each device that published through its deployment, at a regular interval and when another peer joins, so a peer that starts later still collects them.
+The broadcast channel keeps no history, so a peer that was offline when an author published would never hear of it. So a peer that joins asks the peers it connects to, once, for the latest Update of every device they have recorded, including ones they collected, and each peer also re-announces the latest Update of each device that published through its own deployment at a regular interval. A peer that starts later still collects what the network knows, even for authors whose own deployment is down.
 
 **Why this priority**: Without it, only peers online at the instant of a publish ever learn about it, which for a small network means almost nobody. It depends on Story 1's announcement and collection.
 
-**Independent Test**: Publish from A while B is stopped. Start B. Within one re-announcement interval, B has A's latest Update recorded.
+**Independent Test**: Publish through A while B is stopped, and let a third deployment C collect it. Stop A, then start B. B's catch-up from C records A's latest Update without A being reachable.
 
 **Acceptance Scenarios**:
 
-1. **Given** `D1` published sequence 5 while B was offline, **When** B comes online and connects to A, **Then** B records sequence 5 within one re-announcement interval.
-2. **Given** a peer re-announces an Update B already recorded, **When** B receives it, **Then** B records nothing new and does not fetch the Update again.
-3. **Given** a device's announcements of sequence 5 and then 4 arrive at B in that order, **When** B processes them, **Then** both are recorded, and sequence 5 stays the device's latest.
-4. **Given** A's graph has recorded several Updates from each device that published through A, **When** A's peer re-announces, **Then** it announces only the latest Update of each such device, not every Update it holds.
+1. **Given** `D1` published sequence 5 through A while B was offline, **When** B comes online and connects to A, **Then** B's catch-up request to A returns sequence 5, and B records it.
+2. **Given** C has collected `D1`'s sequence 5 and A is down, **When** B joins and connects to C, **Then** C's catch-up reply includes `D1`'s sequence 5, and B records it.
+3. **Given** a catch-up reply naming an Update that fails verification, **When** B processes it, **Then** that entry is discarded as a bad announcement would be (FR-008), and the reply's other entries are still processed.
+4. **Given** a peer re-announces an Update B already recorded, **When** B receives it, **Then** B records nothing new and does not fetch the Update again.
+5. **Given** a device's announcements of sequence 5 and then 4 arrive at B in that order, **When** B processes them, **Then** both are recorded, and sequence 5 stays the device's latest.
+6. **Given** A's graph holds several Updates from each device that published through A, plus Updates collected from elsewhere, **When** A's peer re-announces, **Then** it announces only the latest Update of each device that published through A.
 
 ---
 
@@ -113,7 +116,7 @@ A signed-in user can see that collection is working: whether their deployment's 
 - **FR-001**: Each Mïmis deployment MUST run one always-on peer, beside its graph and storage node, that stays joined to one shared, public Mïmis broadcast channel. Browsers MUST NOT need to join the channel.
 - **FR-002**: When a publish completes (003 FR-012), the deployment's peer MUST announce the new Update's address on the channel. A failed or missing announcement MUST NOT fail or undo the publish.
 - **FR-003**: An announcement MUST carry the Update's address and, as unverified hints, its author's address, device id, and sequence, and nothing else. It MUST be small enough for a single channel message, at most 1 KiB.
-- **FR-004**: Each peer MUST re-announce the latest Update of every device that has published through its deployment, as its graph records them, at a fixed interval of at most 5 minutes and whenever a new peer joins the channel.
+- **FR-004**: Each peer MUST re-announce the latest Update of every device that has published through its deployment, as its graph records them, at a fixed interval of at most 5 minutes. It MUST NOT re-announce devices it only collected.
 - **FR-005**: Each peer MUST collect announcements from the channel: fetch the Update by address, verify it as "Record Update" does (010 FR-002, FR-012), and record it under `Users` → `User` (the Update's signed author) → `Device` (its signed device id) → `Updates`, with its sequence and address, creating the `User` and `Device` when missing.
 - **FR-006**: The author and device an Update is recorded under MUST come from the verified Update alone. Hints in the announcement MAY be used to skip work (such as an Update already recorded) but MUST NOT decide where anything is recorded.
 - **FR-007**: An Update already recorded MUST NOT be fetched or recorded again. Copies differing only in unsigned fields are the same Update (003 FR-026).
@@ -123,6 +126,7 @@ A signed-in user can see that collection is working: whether their deployment's 
 - **FR-011**: Recording older sequences after newer ones MUST NOT change which Update is a device's latest.
 - **FR-012**: The system MUST show signed-in users the channel status (online or offline and the number of peers), whether and when each of their own Updates was announced, and the most recently collected Updates with author, device, sequence, and arrival time, each linking to its published view.
 - **FR-013**: The app MUST keep working when the deployment's peer is down or can't join the channel: browsing, editing, publishing, and "Record Update" behave as they do today, and the status says the peer is offline.
+- **FR-015**: When a peer joins the channel, it MUST ask each peer it connects to, once, for the latest Update address of every device that peer has recorded, and each peer MUST answer such requests. Every address in a reply MUST be handled as an announcement (FR-005 to FR-009). Answering MUST be limited per requesting peer, at most one full reply a minute.
 - **FR-014**: Only Update addresses MUST ever be sent on the channel: no session data, unpublished changes, or anything not already public.
 
 ### Key Entities
@@ -131,6 +135,7 @@ A signed-in user can see that collection is working: whether their deployment's 
 - **Announcement**: A message on the channel naming one Update's address, with unverified hints of its author, device, and sequence.
 - **Peer**: The one always-on process per Mïmis deployment that takes part in the channel, beside the deployment's graph and storage node. It announces for the devices that publish through the deployment and collects into its graph.
 - **Collected Update**: An Update recorded because of an announcement, under its verified author's `User` and its `Device`, exactly like one recorded through "Record Update", plus the time it arrived.
+- **Catch-up request**: A joining peer's one-time request to a connected peer for the latest Update address of every device that peer has recorded. The reply is treated as a batch of announcements.
 - **Device's latest Update**: The recorded Update with the highest sequence for a device, which published views rebuild from.
 
 ## Success Criteria *(mandatory)*
@@ -138,7 +143,7 @@ A signed-in user can see that collection is working: whether their deployment's 
 ### Measurable Outcomes
 
 - **SC-001**: When two peers are online and connected, a published Update is recorded by the other peer within 30 seconds in at least 95% of trials.
-- **SC-002**: A peer that comes online after a publish records that device's latest Update within one re-announcement interval (at most 5 minutes) in at least 95% of trials.
+- **SC-002**: A peer that comes online after a publish records that device's latest Update within 60 seconds of connecting to any peer that has recorded it, in at least 95% of trials, even when the author's own deployment is down.
 - **SC-003**: Across a test set of forged, altered, unreachable, malformed, and oversized announcements, 100% are discarded and none is recorded under any user or device.
 - **SC-004**: An Update announced by many peers or many times is recorded exactly once.
 - **SC-005**: Publishing takes no longer, as the user sees it, than it does without broadcasting, whether or not any peer is reachable.
@@ -153,5 +158,5 @@ A signed-in user can see that collection is working: whether their deployment's 
 - "The most recent published version of the database" means each device's latest Update address. Only addresses travel on the channel; Updates and their versions are fetched from public storage as today.
 - Every peer collects every author it hears; following or blocking particular authors is out of scope.
 - Discovering authors on-chain (granite's registry) is out of scope; the channel is the only discovery added here.
-- Peers relaying others' Updates (re-announcing devices that didn't publish from them) is out of scope; peers re-announce only their own devices.
+- Peers don't re-announce devices they only collected; the network's memory of them travels through catch-up replies instead.
 - Limits (1 KiB message, 5-minute re-announce, 10 announcements a minute per peer, 30-second fetch) are starting values the plan may tune without changing behavior.
