@@ -109,7 +109,7 @@ A signed-in user can see that collection is working: whether their deployment's 
 - The channel is reachable but the storage nodes holding an Update aren't: the announcement is dropped after the fetch limit and retried when announced again.
 - A collector's graph is unreachable: announcements are dropped, not queued without bound, and collection resumes when the graph returns.
 - An author is blocked after B has already recorded their Updates: those records stay, as contributions are never destroyed (Principle I), but nothing new from them is recorded or included in B's catch-up replies. Unblocking resumes collection with the next announcement.
-- Authors who publish through the deployment itself never count against its new-author cap, and the operator can't block them by accident without it being shown on the blocklist.
+- Authors who publish through the deployment itself never count against its new-author cap.
 - The broadcast channel's name changes between app versions: peers on different names don't hear each other, and that's an accepted break, not corruption.
 - The deployment's peer restarts: it rebuilds the set of devices to re-announce from its graph, so nothing has to be published again for re-announcing to resume.
 - An Update is published while the deployment's peer is down: the peer announces that device's latest Update once it is back, through re-announcing.
