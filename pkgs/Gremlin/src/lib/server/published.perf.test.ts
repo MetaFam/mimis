@@ -99,7 +99,7 @@ async function chain(
       ...fields, signature: hexToBytes(await account.signTypedData(typedDataFor(fields))), createdAt: at,
     })
     previous = await blocks.put(bytes)
-    await recordUpdate({ source, blocks, cid: previous.toString(), now: at })
+    await recordUpdate({ source, blocks, cid: previous.toString(), now: at, via: 'record' })
   }
   return { author, device }
 }

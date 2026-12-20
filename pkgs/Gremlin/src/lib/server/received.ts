@@ -3,8 +3,8 @@ import * as dagCBOR from '@ipld/dag-cbor'
 import { error } from '@sveltejs/kit'
 import { CID } from 'multiformats/cid'
 import { digestOf, MalformedUpdate, validateUpdate } from '#lib/updates.js'
-import type { Blocks } from '#lib/server/blocks.js'
-import { mergeDevice, type GraphTraversalSource } from '#lib/server/janusgraph.js'
+import type { Blocks } from '#lib/server/kubo.js'
+import { mergeDevice, type GraphTraversalSource } from '#lib/server/devices.js'
 
 const { statics: __ } = gremlin.process
 
@@ -17,12 +17,13 @@ const malformed = (reason: string) => (
  * `Updates`, unless that Device already has one with its digest.
  */
 export async function recordUpdate(
-  { source, blocks, cid, now }:
+  { source, blocks, cid, now, via }:
   {
     source: GraphTraversalSource
     blocks: Pick<Blocks, 'get'>
     cid: string
     now: string
+    via: 'publish' | 'record' | 'gossip'
   },
 ) {
   let parsed: CID
@@ -65,6 +66,7 @@ export async function recordUpdate(
         .property('sequence', sequence)
         .property('digest', digest)
         .property('createdAt', now)
+        .property('source', via)
         .addE('SPANS')
         .from_('updates')
         .property('createdAt', now)

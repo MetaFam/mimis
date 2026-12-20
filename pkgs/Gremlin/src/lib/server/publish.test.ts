@@ -155,6 +155,17 @@ describe('a first publish (US1-1)', () => {
     )).toEqual([new Map<string, unknown>([['cid', cid], ['sequence', 1], ['digest', expect.stringMatching(/^0x[0-9a-f]{64}$/)]])])
   })
 
+  it('marks its Device as publishing here & names it (014 FR-004)', async () => {
+    const { device, update } = await publish()
+    expect(device).toBe(update.device)
+    expect(await source.V().has('Device', 'uuid', device).values('local').toList()).toEqual([true])
+  })
+
+  it('records the Update as published here (014 FR-005)', async () => {
+    const { cid } = await publish()
+    expect(await source.V().has('Update', 'cid', cid).values('source').toList()).toEqual(['publish'])
+  })
+
   it('carries the comment, unsigned (US1-3)', async () => {
     const { update, ready } = await publish({ comment: 'hats' })
     expect(update.comment).toBe('hats')

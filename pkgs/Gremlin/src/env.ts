@@ -26,6 +26,14 @@ export const variables = defineEnvVars({
     schema: v.optional(v.string()),
     public: true,
   },
+  KUBO_USERNAME: {
+    schema: v.optional(v.string()),
+    description: 'Basic auth user for the Kubo RPC, when it sits behind a proxy',
+  },
+  KUBO_PASSWORD: {
+    schema: v.optional(v.string()),
+    description: 'Basic auth password for the Kubo RPC',
+  },
   PUBLIC_IPFS_TIMEOUT: {
     schema: v.optional(v.string()),
     public: true,

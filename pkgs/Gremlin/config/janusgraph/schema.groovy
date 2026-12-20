@@ -39,6 +39,7 @@ def vertexLabels = [
   'Spot',     // a place in a tree
   'Content',  // what a Spot holds
   'Blob',     // a version of a Content, by CID
+  'Peer',     // this deployment’s presence on the gossip channel
 ]
 
 // All `MULTI`: the code merges where it has to, & a tighter multiplicity
@@ -81,6 +82,19 @@ def propertyKeys = [
   sequence: Integer,  // an Update’s place in its Device’s log
   digest: String,     // a received Update’s hash
   root: String,       // `Users` on the one Users root, so it can be found
+  source: String,     // how an Update arrived: publish, record, or gossip
+  announcedAt: String,  // when this deployment announced its Update
+  announcedTo: Integer, // topic peers at that moment
+  local: Boolean,     // a Device that has published through this deployment
+  blockedAt: String,  // a User the operator blocks
+  passportPassing: Boolean,   // a User’s last Human Passport result
+  passportScore: String,
+  passportCheckedAt: String,
+  passportExpiresAt: String,
+  peerId: String,     // a Peer’s Kubo identity
+  seenAt: String,     // a Peer’s last heartbeat
+  peers: Integer,     // topic peers at that heartbeat
+  indexRoot: String,  // the CID of a Peer’s catch-up index
 ]
 
 // Global indexes, which find a vertex from nothing: the `Users` root,
@@ -91,6 +105,10 @@ def propertyKeys = [
 def compositeIndexes = [
   [name: 'usersRoot', element: Vertex, keys: ['root'], label: 'Users', unique: true],
   [name: 'userByAddress', element: Vertex, keys: ['address'], label: 'User'],
+  [name: 'updateByCid', element: Vertex, keys: ['cid'], label: 'Update'],
+  [name: 'updateBySource', element: Vertex, keys: ['source'], label: 'Update'],
+  [name: 'deviceByLocal', element: Vertex, keys: ['local'], label: 'Device'],
+  [name: 'peerById', element: Vertex, keys: ['peerId'], label: 'Peer', unique: true],
 ]
 
 // Vertex-centric indexes, which sort a vertex’s edges so that filtering

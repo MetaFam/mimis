@@ -19,25 +19,25 @@
 
 **Purpose**: Services and build for a long-running peer
 
-- [ ] T001 Add a `kubo` service (`ipfs/kubo:v0.43` or later, init script sets `Pubsub.Enabled true`, swarm 4001 TCP/UDP published, RPC internal) to `docker-compose.yaml`, and its swarm ports to `docker-compose.production.yaml`
-- [ ] T002 [P] Add `vite.peer.config.ts` (SSR build of `src/peer/main.ts` to `build/peer/`, no SvelteKit plugin) and a `build:peer` script in `package.json`
-- [ ] T003 [P] Add `config/peer/Dockerfile` (Node 24, runs `build/peer/main.js`) and a `mimis-peer` service in `docker-compose.yaml` with env from [contracts/operations.md](contracts/operations.md)
-- [ ] T004 [P] Add a Caddy site in `config/caddy/Caddyfile` that proxies Kubo RPC behind basic auth for the site (checklist CHK017)
-- [ ] T004a Test, then make `getIPFS()` in `src/lib/server/ipfs.ts` send basic auth from private server env `KUBO_USERNAME` and `KUBO_PASSWORD` (`$env/dynamic/private`, never `PUBLIC_`). The browser-side Kubo settings are unrelated and stay as they are (analysis H1).
-- [ ] T005 Extend the server test setup so Vitest can reach a pubsub-enabled Kubo container (`KUBO_API` for tests), and record the recipe in `quickstart.md` Prerequisites
+- [x] T001 Add a `kubo` service (`ipfs/kubo:v0.43` or later, init script sets `Pubsub.Enabled true`, swarm 4001 TCP/UDP published, RPC internal) to `docker-compose.yaml`, and its swarm ports to `docker-compose.production.yaml`
+- [x] T002 [P] Add `vite.peer.config.ts` (SSR build of `src/peer/main.ts` to `build/peer/`, no SvelteKit plugin) and a `build:peer` script in `package.json`
+- [x] T003 [P] Add `config/peer/Dockerfile` (Node 24, runs `build/peer/main.js`) and a `mimis-peer` service in `docker-compose.yaml` with env from [contracts/operations.md](contracts/operations.md)
+- [x] T004 [P] Add a Caddy site in `config/caddy/Caddyfile` that proxies Kubo RPC behind basic auth for the site (checklist CHK017)
+- [x] T004a Test, then make `getIPFS()` in `src/lib/server/ipfs.ts` send basic auth from private server env `KUBO_USERNAME` and `KUBO_PASSWORD` (`$env/dynamic/private`, never `PUBLIC_`). The browser-side Kubo settings are unrelated and stay as they are (analysis H1).
+- [x] T005 Extend the server test setup so Vitest can reach a pubsub-enabled Kubo container (`KUBO_API` for tests), and record the recipe in `quickstart.md` Prerequisites
 
 ---
 
 ## Phase 2: Foundational (blocks every story)
 
-- [ ] T006 Add keys (`source`, `announcedAt`, `announcedTo`, `local`, `blockedAt`, `passportPassing`, `passportScore`, `passportCheckedAt`, `passportExpiresAt`, `peerId`, `seenAt`, `peers`, `index`), the `Peer` label, and composite indexes `updateByCid`, `updateBySource`, `deviceByLocal`, `peerById` (unique) to `config/janusgraph/schema.groovy`
-- [ ] T007 [P] Move `mergeUser` and `mergeDevice` from `src/lib/server/janusgraph.ts` to a new settings-free `src/lib/server/devices.ts`, and update their importers. Existing tests must stay green.
-- [ ] T008 [P] Make `kuboBlocks` in `src/lib/server/blocks.ts` take its RPC client as a parameter, update callers, and keep existing tests green
-- [ ] T009 [P] Write `src/lib/gossip.test.ts`: round-trip each message kind; reject over 1 KiB, `mimis` ≠ 1, unknown kind, extra fields, a non-CID `update`, an author that isn't 20 bytes, a negative or non-integer sequence, and non-CBOR; the rendezvous CID is the identity CID of `/mimis/1/updates` (FR-003, FR-014)
-- [ ] T010 Implement `src/lib/gossip.ts` (topic, rendezvous CID, `encode` and `decode` returning a drop reason) to pass T009
-- [ ] T011 [P] Add tests to `src/lib/server/received.test.ts`: `recordUpdate` sets `source` on a new Update, a re-recording keeps the first `source`, and the import graph of `received.ts` excludes `$app/*`
-- [ ] T012 Add a `source` parameter to `recordUpdate` in `src/lib/server/received.ts`, with `publish.ts` passing `publish` and `receiveUpdate.remote.ts` passing `record`, to pass T011
-- [ ] T013 Add `src/peer/main.ts` wiring: read env, build the gremlin and Kubo clients, check that pubsub is enabled (exit non-zero if not), subscribe to the topic with a handler stub, and shut down cleanly on SIGTERM. Confirm `pnpm build:peer` produces a runnable bundle.
+- [x] T006 Add keys (`source`, `announcedAt`, `announcedTo`, `local`, `blockedAt`, `passportPassing`, `passportScore`, `passportCheckedAt`, `passportExpiresAt`, `peerId`, `seenAt`, `peers`, `index`), the `Peer` label, and composite indexes `updateByCid`, `updateBySource`, `deviceByLocal`, `peerById` (unique) to `config/janusgraph/schema.groovy`
+- [x] T007 [P] Move `mergeUser` and `mergeDevice` from `src/lib/server/janusgraph.ts` to a new settings-free `src/lib/server/devices.ts`, and update their importers. Existing tests must stay green.
+- [x] T008 [P] Make `kuboBlocks` in `src/lib/server/blocks.ts` take its RPC client as a parameter, update callers, and keep existing tests green
+- [x] T009 [P] Write `src/lib/gossip.test.ts`: round-trip each message kind; reject over 1 KiB, `mimis` ≠ 1, unknown kind, extra fields, a non-CID `update`, an author that isn't 20 bytes, a negative or non-integer sequence, and non-CBOR; the rendezvous CID is the identity CID of `/mimis/1/updates` (FR-003, FR-014)
+- [x] T010 Implement `src/lib/gossip.ts` (topic, rendezvous CID, `encode` and `decode` returning a drop reason) to pass T009
+- [x] T011 [P] Add tests to `src/lib/server/received.test.ts`: `recordUpdate` sets `source` on a new Update, a re-recording keeps the first `source`, and the import graph of `received.ts` excludes `$app/*`
+- [x] T012 Add a `source` parameter to `recordUpdate` in `src/lib/server/received.ts`, with `publish.ts` passing `publish` and `receiveUpdate.remote.ts` passing `record`, to pass T011
+- [x] T013 Add `src/peer/main.ts` wiring: read env, build the gremlin and Kubo clients, check that pubsub is enabled (exit non-zero if not), subscribe to the topic with a handler stub, and shut down cleanly on SIGTERM. Confirm `pnpm build:peer` produces a runnable bundle.
 
 **Checkpoint**: The schema is applied locally, the peer bundle starts and subscribes, and the codec is tested.
 
@@ -51,14 +51,14 @@
 
 ### Tests (write first)
 
-- [ ] T014 [P] [US1] `src/lib/server/announce.test.ts`:
+- [x] T014 [P] [US1] `src/lib/server/announce.test.ts`:
   - With pubsub up, a subscriber receives a valid `update` after publish, and the Update gets `announcedAt` and `announcedTo`.
   - With Kubo unreachable, `commitPublish` returns within 1 s of its time with Kubo up, because the announcement isn't awaited (SC-005, analysis M3).
   - With Kubo pubsub down, publish still commits and returns, and `announcedAt` stays absent.
   - `Device.local` is set.
 
   (FR-002, FR-013, SC-005)
-- [ ] T015 [P] [US1] `src/peer/collect.test.ts`, basic path, against real JanusGraph (rolled back) and Kubo:
+- [x] T015 [P] [US1] `src/peer/collect.test.ts`, basic path, against real JanusGraph (rolled back) and Kubo:
   - A valid announced Update is recorded with `source: 'gossip'` under its signed author and device, creating the User and Device.
   - After recording, `headOf` and the published reader on B rebuild the author's tree (analysis M4).
   - The same CID announced 5 times concurrently is fetched once and recorded once (SC-004, analysis H2).
@@ -72,10 +72,10 @@
 
 ### Implementation
 
-- [ ] T016 [US1] Implement `src/lib/server/announce.ts`: best-effort `pubsub/pub` with a 5 s timeout, then `pubsub/peers` for the count, setting `announcedAt` and `announcedTo`
-- [ ] T017 [US1] Call `announce` from `src/lib/remotes/commitPublish.remote.ts` after the transaction commits, without delaying the response, and set `Device.local` in `src/lib/server/publish.ts`
-- [ ] T018 [US1] Implement the basic path in `src/peer/collect.ts`: decode, skip CIDs already in flight, look up by `updateByCid`, fetch with a 30 s timeout through `kuboBlocks(client)`, `recordUpdate({ source: 'gossip' })`, with dropped CIDs left unremembered
-- [ ] T019 [US1] Wire `collect` into the subscription handler in `src/peer/main.ts`, and log each drop with its reason (checklist CHK008)
+- [x] T016 [US1] Implement `src/lib/server/announce.ts`: best-effort `pubsub/pub` with a 5 s timeout, then `pubsub/peers` for the count, setting `announcedAt` and `announcedTo`
+- [x] T017 [US1] Call `announce` from `src/lib/remotes/commitPublish.remote.ts` after the transaction commits, without delaying the response, and set `Device.local` in `src/lib/server/publish.ts`
+- [x] T018 [US1] Implement the basic path in `src/peer/collect.ts`: decode, skip CIDs already in flight, look up by `updateByCid`, fetch with a 30 s timeout through `kuboBlocks(client)`, `recordUpdate({ source: 'gossip' })`, with dropped CIDs left unremembered
+- [x] T019 [US1] Wire `collect` into the subscription handler in `src/peer/main.ts`, and log each drop with its reason (checklist CHK008)
 
 **Checkpoint**: Quickstart scenario 1 passes. This is the MVP.
 
@@ -132,7 +132,7 @@ Ordered before US2 because US2's catch-up reuses these guards.
 
 - [ ] T029 [P] [US2] `src/peer/catchup.test.ts` (FR-015, SC-002):
   - The index holds every non-blocked device's latest and excludes blocked ones.
-  - It rebuilds after recording (debounced 10 s) and is pinned in place of the old root, and `Peer.index` is updated.
+  - It rebuilds after recording (debounced 10 s) and is pinned in place of the old root, and `Peer.indexRoot` is updated.
   - A `catch-up` is answered with `index` at most once a minute per origin.
   - An `index` is ignored unless this peer sent `catch-up` in the last 2 minutes.
   - At most one reply per responder per catch-up is walked, and at most 10,000 entries.

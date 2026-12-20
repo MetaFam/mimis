@@ -105,7 +105,7 @@ const fromDevice = async ({ account, address }: User, device: string, tree: Publ
     ...fields, signature: hexToBytes(await account.signTypedData(typedDataFor(fields))), createdAt: at,
   })
   const cid = await blocks.put(bytes)
-  await recordUpdate({ source, blocks, cid: cid.toString(), now: at })
+  await recordUpdate({ source, blocks, cid: cid.toString(), now: at, via: 'record' })
   return cid
 }
 const uuidOf = async (id: Id) => (await source.V(id).values('uuid').next()).value as string

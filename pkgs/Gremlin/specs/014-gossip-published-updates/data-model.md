@@ -39,11 +39,11 @@ The existing `createdAt` is the arrival time shown for collected Updates.
 | `peerId` | String | Kubo's peer ID. |
 | `seenAt` | String (ISO 8601) | The peer's last heartbeat, every 15 s. Online means under 60 s old. |
 | `peers` | Integer | Topic peers at that heartbeat. |
-| `index` | String | CID of the current catch-up index root. |
+| `indexRoot` | String | CID of the current catch-up index root. |
 
 ### New property keys and indexes
 
-- Keys: `source` String, `announcedAt` String, `announcedTo` Integer, `local` Boolean, `blockedAt` String, `passportPassing` Boolean, `passportScore` String, `passportCheckedAt` String, `passportExpiresAt` String, `peerId` String, `seenAt` String, `peers` Integer, `index` String.
+- Keys: `source` String, `announcedAt` String, `announcedTo` Integer, `local` Boolean, `blockedAt` String, `passportPassing` Boolean, `passportScore` String, `passportCheckedAt` String, `passportExpiresAt` String, `peerId` String, `seenAt` String, `peers` Integer, `indexRoot` String.
 - Label: `Peer`.
 - Composite indexes: `updateByCid` (Update: `cid`), `updateBySource` (Update: `source`), `deviceByLocal` (Device: `local`), `peerById` (Peer: `peerId`, unique).
 
@@ -67,5 +67,5 @@ The existing `createdAt` is the arrival time shown for collected Updates.
 ## Catch-up index (IPFS, not graph)
 
 - An atproto MST v3 (`lib/mst.ts`) mapping `<lowercase address>@<device uuid>` to the latest Update CID, for every Device in the graph whose `User` lacks `blockedAt`.
-- Rebuilt at most every 10 s after a recording, pinned with `pin update` from the previous root, root CID stored on `Peer.index`.
+- Rebuilt at most every 10 s after a recording, pinned with `pin update` from the previous root, root CID stored on `Peer.indexRoot`.
 - Readers treat every value as an untrusted announcement (FR-015).

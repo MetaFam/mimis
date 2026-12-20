@@ -8,6 +8,7 @@ These checks prove the feature end to end with two or three local deployments. A
 
 - Docker with Compose, Node 24, pnpm, and dependencies installed inside `pkgs/Gremlin`.
 - `pnpm build:peer` has produced `build/peer/main.js`.
+- For automated tests, a pubsub-enabled Kubo on `localhost:5001` beside the test JanusGraph: `docker run -d --name kubo-test -p 5001:5001 ipfs/kubo:v0.43.2`, then `docker exec kubo-test ipfs config --json Pubsub.Enabled true && docker restart kubo-test`. Tests that need pubsub skip themselves when it's off.
 - Schema applied to each graph: `scripts/janus-schema.sh` (define, then enable until all indexes are `ENABLED`).
 
 ## Two deployments on one machine
