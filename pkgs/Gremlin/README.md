@@ -69,6 +69,18 @@ To run with [Caddy](https://caddyserver.com) terminating SSL, as is needed for a
 docker compose -f docker-compose.yaml -f docker-compose.production.yaml up
 ```
 
+##### Schema
+
+Once JanusGraph is up, give it the schema in [`config/janusgraph/schema.groovy`](config/janusgraph/schema.groovy): the property types, & the indexes that find a `User` by address & a folder’s entry by name without a scan.
+
+```bash
+scripts/janus-schema.sh                       # http://localhost:8182
+scripts/janus-schema.sh "$PUBLIC_JANUSGRAPH_URL"
+JANUS_USER=mimis JANUS_PASSWORD=… scripts/janus-schema.sh https://janus.example.org
+```
+
+It needs `curl` & `jq`, & is safe to run again: it makes only what’s missing, & reindexes what existed before an index did, which runs in the server & is waited on. Run it on a fresh graph before the app writes anything, as the types the app writes first are otherwise guessed.
+
 Once, JanusGraph is running, you can connect a Gremlin console using:
 
 ```bash

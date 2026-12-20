@@ -1,0 +1,252 @@
+// Mïmis’ JanusGraph schema, applied by `scripts/janus-schema.sh`.
+//
+// Without it JanusGraph guesses each type the first time a value turns
+// up (`schema.default=default`), & every global lookup, such as
+// `V().has('User', 'address', …)`, scans the whole graph. This declares
+// the types up front & adds the indexes the server’s traversals can use.
+//
+// The script is run through the Gremlin Server, where `graph` is bound,
+// in one of two modes, chosen by the `mode` binding:
+//
+// * `define`: makes whatever’s missing. A type that exists is left
+//   alone, as JanusGraph can’t change one, & a mismatch is reported.
+// * `enable`: moves each index along toward `ENABLED`. An index over keys
+//   that already held data starts `INSTALLED` & needs a reindex, which
+//   runs in the server, in the background. Call it until all are enabled.
+//
+// It answers with lines of text: `ok …`, `made …`, `warn …`, `index <name>
+// <STATUS>`.
+
+import org.janusgraph.core.Cardinality
+import org.janusgraph.core.Multiplicity
+import org.janusgraph.core.schema.SchemaAction
+import org.janusgraph.core.schema.SchemaStatus
+import org.janusgraph.graphdb.database.management.ManagementSystem
+import org.apache.tinkerpop.gremlin.structure.Direction
+import org.apache.tinkerpop.gremlin.structure.Edge
+import org.apache.tinkerpop.gremlin.structure.Vertex
+import java.time.temporal.ChronoUnit
+
+// ─── The schema ────────────────────────────────────────────────────────
+
+def vertexLabels = [
+  'Users',    // the root that INCLUDES each User
+  'User',     // an Ethereum address
+  'Device',   // one of a User’s publishers
+  'Updates',  // a Device’s log of published Updates
+  'Update',   // a published or received Update
+  'Spot',     // a place in a tree
+  'Content',  // what a Spot holds
+  'Blob',     // a version of a Content, by CID
+]
+
+// All `MULTI`: the code merges where it has to, & a tighter multiplicity
+// makes JanusGraph lock & check on every write.
+def edgeLabels = [
+  'INCLUDES',       // Users → User
+  'USES',           // User → Device
+  'COMMITS',        // Device → Updates
+  'SPANS',          // Updates → Update
+  'WRITES',         // User → root Spot
+  'CONTAINS',       // Spot → Spot, by `path`
+  'MOUNT',          // Spot → Spot, a union mount or a link by `path`
+  'AS',             // Spot → Content
+  'IS',             // Content → Blob
+  'PREVIOUS',       // Blob → the Blob it replaces
+  'REMOVED',        // a published entry since taken out
+  'REPRESENTATION', // Spot → Blob, an image of it, by `type`
+]
+
+// `order` & `sequence` are `Integer` as the automatic schema already made
+// them so in existing graphs. `size` is `Long` so a file past 2 GiB fits.
+def propertyKeys = [
+  uuid: String,
+  createdAt: String,  // ISO 8601
+  address: String,    // a User’s, lowercase
+  author: String,     // on INCLUDES
+  cid: String,
+  size: Long,
+  type: String,       // a MIME type
+  path: String,       // a name, on CONTAINS & MOUNT
+  order: Integer,
+  after: String,      // the uuid of the AS before this one
+  published: String,  // the fingerprint of the Update that published it
+  staged: Boolean,
+  kind: String,       // REMOVED: the label of the removed edge
+  entry: String,      // REMOVED: its key (JanusGraph reserves `key`)
+  base: String,       // a rename’s former name
+  parent: String,     // a rename’s former holder’s uuid
+  head: String,       // an Update’s MST root CID
+  sequence: Integer,  // an Update’s place in its Device’s log
+  digest: String,     // a received Update’s hash
+]
+
+// Global indexes, which find a vertex from nothing. Only the exact match
+// `V().has('User', 'address', a)`, which signing in, publishing, & every
+// published view start from, is one today.
+def compositeIndexes = [
+  [name: 'userByAddress', element: Vertex, keys: ['address'], label: 'User'],
+]
+
+// Vertex-centric indexes, which sort a vertex’s edges so that filtering
+// them by a property reads only the matches. They matter for a directory
+// with many entries, where every path segment is `outE('CONTAINS',
+// 'MOUNT').has('path', name)`.
+def edgeIndexes = [
+  [name: 'containsByPath', label: 'CONTAINS', direction: Direction.OUT, keys: ['path']],
+  [name: 'mountByPath', label: 'MOUNT', direction: Direction.OUT, keys: ['path']],
+  [name: 'asByAfter', label: 'AS', direction: Direction.OUT, keys: ['after']],
+  [name: 'removedByKindEntry', label: 'REMOVED', direction: Direction.BOTH, keys: ['kind', 'entry']],
+  [name: 'representationByType', label: 'REPRESENTATION', direction: Direction.OUT, keys: ['type']],
+]
+
+// ─── Applying it ───────────────────────────────────────────────────────
+
+def report = []
+def mode = binding.hasVariable('mode') ? mode : 'define'
+
+// An open transaction in this thread would hold the index back.
+graph.tx().rollback()
+
+def define = {
+  def mgmt = graph.openManagement()
+  try {
+    vertexLabels.each { name ->
+      if(mgmt.containsVertexLabel(name)) {
+        report << "ok vertex label ${name}"
+      } else {
+        mgmt.makeVertexLabel(name).make()
+        report << "made vertex label ${name}"
+      }
+    }
+    edgeLabels.each { name ->
+      if(mgmt.containsEdgeLabel(name)) {
+        def multiplicity = mgmt.getEdgeLabel(name).multiplicity()
+        report << (
+          multiplicity == Multiplicity.MULTI
+          ? "ok edge label ${name}"
+          : "warn edge label ${name} is ${multiplicity}, not MULTI"
+        )
+      } else {
+        mgmt.makeEdgeLabel(name).multiplicity(Multiplicity.MULTI).make()
+        report << "made edge label ${name}"
+      }
+    }
+    propertyKeys.each { name, type ->
+      if(mgmt.containsPropertyKey(name)) {
+        def key = mgmt.getPropertyKey(name)
+        def problems = []
+        if(key.dataType() != type) {
+          problems << "a ${key.dataType().simpleName}, not a ${type.simpleName}"
+        }
+        if(key.cardinality() != Cardinality.SINGLE) {
+          problems << "${key.cardinality()}, not SINGLE"
+        }
+        report << (
+          problems
+          ? "warn property ${name} is ${problems.join(' & ')}"
+          : "ok property ${name}"
+        )
+      } else {
+        mgmt.makePropertyKey(name).dataType(type).cardinality(Cardinality.SINGLE).make()
+        report << "made property ${name}"
+      }
+    }
+    compositeIndexes.each { spec ->
+      if(mgmt.containsGraphIndex(spec.name)) {
+        report << "ok index ${spec.name}"
+      } else {
+        def builder = mgmt.buildIndex(spec.name, spec.element)
+        spec.keys.each { builder.addKey(mgmt.getPropertyKey(it)) }
+        if(spec.label) builder.indexOnly(mgmt.getVertexLabel(spec.label))
+        builder.buildCompositeIndex()
+        report << "made index ${spec.name}"
+      }
+    }
+    edgeIndexes.each { spec ->
+      def label = mgmt.getEdgeLabel(spec.label)
+      if(mgmt.containsRelationIndex(label, spec.name)) {
+        report << "ok index ${spec.name}"
+      } else {
+        def keys = spec.keys.collect { mgmt.getPropertyKey(it) } as org.janusgraph.core.PropertyKey[]
+        mgmt.buildEdgeIndex(label, spec.name, spec.direction, keys)
+        report << "made index ${spec.name}"
+      }
+    }
+    mgmt.commit()
+  } catch(err) {
+    mgmt.rollback()
+    throw err
+  }
+}
+
+// Instances that died without closing stay registered, & an index waits
+// for every registered instance to acknowledge it. BerkeleyDB only ever
+// has one live instance, this one, so any other is stale.
+def dropStaleInstances = {
+  def mgmt = graph.openManagement()
+  def backend = graph.configuration.getConfiguration().get(
+    org.janusgraph.graphdb.configuration.GraphDatabaseConfiguration.STORAGE_BACKEND
+  )
+  if(backend == 'berkeleyje') {
+    mgmt.getOpenInstances().findAll { !it.endsWith('(current)') }.each {
+      mgmt.forceCloseInstance(it)
+      report << "closed stale instance ${it}"
+    }
+  }
+  mgmt.commit()
+}
+
+def statusOf = { mgmt, spec ->
+  if(spec.containsKey('element')) {
+    def index = mgmt.getGraphIndex(spec.name)
+    def statuses = index.fieldKeys.collect { index.getIndexStatus(it) }.unique()
+    return statuses.size() == 1 ? statuses[0] : statuses.min()
+  }
+  mgmt.getRelationIndex(mgmt.getEdgeLabel(spec.label), spec.name).indexStatus
+}
+
+def enable = {
+  dropStaleInstances()
+  (compositeIndexes + edgeIndexes).each { spec ->
+    def mgmt = graph.openManagement()
+    def status = statusOf(mgmt, spec)
+    mgmt.rollback()
+
+    if(status == SchemaStatus.INSTALLED) {
+      // Every instance acknowledges it in a moment or two.
+      def waiter = (
+        spec.containsKey('element')
+        ? ManagementSystem.awaitGraphIndexStatus(graph, spec.name)
+        : ManagementSystem.awaitRelationIndexStatus(graph, spec.name, spec.label)
+      )
+      waiter.status(SchemaStatus.REGISTERED).timeout(20, ChronoUnit.SECONDS).call()
+      mgmt = graph.openManagement()
+      status = statusOf(mgmt, spec)
+      mgmt.rollback()
+    }
+
+    if(status == SchemaStatus.REGISTERED) {
+      // The reindex runs on in the server, & enables the index once done.
+      mgmt = graph.openManagement()
+      def index = (
+        spec.containsKey('element')
+        ? mgmt.getGraphIndex(spec.name)
+        : mgmt.getRelationIndex(mgmt.getEdgeLabel(spec.label), spec.name)
+      )
+      mgmt.updateIndex(index, SchemaAction.REINDEX)
+      mgmt.commit()
+      status = 'REINDEXING'
+    }
+
+    report << "index ${spec.name} ${status}"
+  }
+}
+
+switch(mode) {
+  case 'define': define(); break
+  case 'enable': enable(); break
+  default: throw new IllegalArgumentException("Unknown mode: ${mode}")
+}
+
+report.collect { it.toString() }
