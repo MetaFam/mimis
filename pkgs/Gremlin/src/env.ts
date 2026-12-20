@@ -30,6 +30,10 @@ export const variables = defineEnvVars({
     schema: v.optional(v.string()),
     description: 'Basic auth user for the Kubo RPC, when it sits behind a proxy',
   },
+  PUBLISH_KUBO: {
+    schema: v.optional(v.picklist(['server', 'publisher'])),
+    description: 'Whose Kubo stores, pins, & announces a published Update: the server’s (the default) or, for a server with none, the publisher’s own, from their browser',
+  },
   KUBO_PASSWORD: {
     schema: v.optional(v.string()),
     description: 'Basic auth password for the Kubo RPC',

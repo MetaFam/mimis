@@ -3,7 +3,8 @@ import gremlin from 'gremlin'
 import * as dagCBOR from '@ipld/dag-cbor'
 import { v7 as uuidV7 } from 'uuid'
 import { CID } from 'multiformats/cid'
-import { cidFor, MAX_BLOCK, validateUpdate } from '#lib/updates.js'
+import { cidFor, encodeUpdate, MAX_BLOCK, signedUpdate, validateUpdate } from '#lib/updates.js'
+import { heldBlocks } from '#lib/blockStore.js'
 import { list as mstEntries } from '#lib/mst.js'
 import { commit, prepare, type Prepared } from '#lib/server/publish.js'
 import { entriesOf, pendingSpots } from '#lib/server/changes.js'
@@ -225,6 +226,41 @@ describe('a first publish (US1-1)', () => {
     expect(await read(blocks, holdingTarget(fedora, svg))).toMatchObject({ uuid: svg })
     expect(await cidOf(root)).toBe(rootV1)
     expect(await cidOf(ids.get('icon')!)).toBe(iconV1)
+  })
+})
+
+describe('a publish held for the publisher’s own Kubo', () => {
+  beforeEach(async () => {
+    await seedTree(source, { root, tree: { icon: { hat: { 'top.svg': { file: await file('top') } } } } })
+    await stageAll()
+  })
+
+  it('holds every block the Update reaches, but the Update’s own', async () => {
+    const blocks = heldBlocks()
+    const ready = await prepared(blocks as never)
+    const handed = blocks.held()
+    const result = await commit({
+      source, blocks, address, plan: ready.plan, signature: await sign(ready), now,
+    })
+    const all = memoryBlocks()
+    for(const bytes of blocks.held()) await all.put(bytes)
+    const reached = await reachable(all, CID.parse(result.cid))
+    expect(reached.has(result.cid)).toBe(true)
+    const others = new Set(await Promise.all(handed.map(async (bytes) => (await cidFor(bytes)).toString())))
+    expect([...reached].filter((cid) => cid !== result.cid).sort()).toEqual([...others].sort())
+    expect(await source.V().has('Update', 'cid', result.cid).values('source').toList()).toEqual(['publish'])
+  })
+
+  it.each([
+    ['no comment', undefined],
+    ['a comment', 'hats ü𝔈'],
+  ])('lets the browser encode the same Update from what it signed, with %s', async (_, comment) => {
+    const blocks = heldBlocks()
+    const ready = await prepared(blocks as never, comment)
+    const signature = await sign(ready)
+    const { cid } = await commit({ source, blocks, address, plan: ready.plan, signature, now })
+    const update = signedUpdate({ ...ready.typedData.message, signature, createdAt: now, comment })
+    expect((await encodeUpdate(update)).cid.toString()).toBe(cid)
   })
 })
 

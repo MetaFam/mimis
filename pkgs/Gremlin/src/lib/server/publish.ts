@@ -1,14 +1,13 @@
 import gremlin from 'gremlin'
 import { error } from '@sveltejs/kit'
 import { CID } from 'multiformats/cid'
-import { hexToBytes, type Hex } from 'viem'
 import { build } from '#lib/mst.js'
 import {
-  authorOf, encodeContent, encodeSpot, encodeUpdate, typedDataFor,
-  type Block, type TypedData, type Update,
+  authorOf, encodeContent, encodeSpot, encodeUpdate, signedUpdate, typedDataFor,
+  type Block, type TypedData,
 } from '#lib/updates.js'
 import { seal, unseal } from '#lib/server/auth.js'
-import { putAll, type Blocks } from '#lib/server/blocks.js'
+import { putAll, type Blocks } from '#lib/blockStore.js'
 import { comparePaths } from '#lib/server/changes.js'
 import type { Kind } from '#lib/server/edits.js'
 import {
@@ -380,16 +379,16 @@ export async function commit(
     throw error(410, 'That publish expired; publish again.')
   }
 
-  const update: Update = {
+  const update = signedUpdate({
     author: address,
     device: plan.device.uuid,
     sequence: plan.sequence,
-    spots: CID.parse(plan.spots),
-    ...(plan.previous ? { previous: CID.parse(plan.previous) } : {}),
-    signature: hexToBytes(signature as Hex),
+    spots: plan.spots,
+    previous: plan.previous,
+    signature,
     createdAt: plan.createdAt,
-    ...(plan.comment ? { comment: plan.comment } : {}),
-  }
+    comment: plan.comment,
+  })
   let author: string
   try {
     author = await authorOf(update)

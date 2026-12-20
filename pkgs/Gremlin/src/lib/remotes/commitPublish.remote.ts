@@ -2,7 +2,7 @@ import * as v from 'valibot'
 import { CID } from 'multiformats/cid'
 import { command } from '$app/server'
 import { announce } from '#lib/server/announce.js'
-import { kuboBlocks } from '#lib/server/blocks.js'
+import { publishBlocks } from '#lib/server/blocks.js'
 import { rethrow } from '#lib/server/errors.js'
 import { getIPFS } from '#lib/server/ipfs.js'
 import { g, ownAddress } from '#lib/server/janusgraph.js'
@@ -14,18 +14,24 @@ const CommitSchema = v.object({
   signature: v.pipe(v.string(), v.regex(/^0x[0-9a-f]{130}$/i)),
 })
 
-/** Stores & pins the signed Update, & marks what it published. */
+/**
+ * Stores & pins the signed Update, & marks what it published. Where the
+ * publisher’s own Kubo holds it, they pin & announce it themselves.
+ */
 export const commitPublish = command(CommitSchema, async ({ plan, signature }) => {
   try {
     const address = (await ownAddress({ throw: true }))!
     const now = new Date().toISOString()
+    const { blocks, held } = publishBlocks()
     const result = await commitInTransaction({
-      tx: g().tx(), blocks: kuboBlocks(), address, plan, signature, now,
+      tx: g().tx(), blocks, address, plan, signature, now,
     })
-    void announce({
-      ipfs: getIPFS(), source: g(), cid: CID.parse(result.cid), author: address,
-      device: result.device, sequence: result.sequence, now,
-    })
+    if(!held) {
+      void announce({
+        ipfs: getIPFS(), source: g(), cid: CID.parse(result.cid), author: address,
+        device: result.device, sequence: result.sequence, now,
+      })
+    }
     void pending().refresh()
     return result
   } catch(err) {

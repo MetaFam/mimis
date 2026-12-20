@@ -41,6 +41,30 @@ The Kubo in `docker-compose.yaml` does this itself, for the origins in [`config/
 
 Additionally, Kubo allows defining [authorzation parameters](https://github.com/ipfs/kubo/blob/master/docs/config.md#apiauthorizations) *(both credentials and tokens)* and limiting which endpoints those authorizations can access.
 
+###### Publishing from the publisher’s own Kubo
+
+By default, the site’s server stores, pins, & announces each published Update on the Kubo at `PUBLIC_IPFS_API`. A server with no Kubo it can reach, such as one on Vercel, can leave that to each publisher’s own node instead. Set this in the server’s environment:
+
+```bash
+PUBLISH_KUBO=publisher # or `server`, the default
+```
+
+The server then still works out what to publish & checks the signature, but keeps the blocks in memory & hands them to the publisher’s browser. The browser:
+
+1. stores every block on the publisher’s Kubo before asking their wallet to sign,
+2. stores the signed Update there before the server commits it, so no Update is recorded that nothing holds, &
+3. pins & announces the Update from there once it’s committed.
+
+If the node can’t be reached, the publish stops before anything is signed or committed, & says why.
+
+For this to work:
+
+- Each publisher runs Kubo at the API address in Mïmis’ settings: `http://localhost:5001/api/v0`, unless `PUBLIC_IPFS_API` sets another.
+- Their Kubo allows the site’s origin, e.g. `https://mimis.gaian.church`, as in [Setup](#setup).
+- Some browsers ask before letting a public site reach `localhost`.
+
+The server keeps no copy of what’s published, so its other reads from IPFS, like published views, profile pictures, & the editor’s `/api/fs`, still need a Kubo it reaches.
+
 ##### Storacha
 
 [Storacha](https://storacha.network) is a CDN for provisioning IPFS resources. To use it, enable it in Mïmis' settings & provide an email address that will be used for authentication.

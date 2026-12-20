@@ -8,9 +8,11 @@
   import { comparePaths } from '#lib/names.js'
   import { below, FOLD_OVER, nest, type Row } from '#lib/pendingTree.js'
   import { getWagmiAdapter } from '#lib/appkit.js'
+  import { blocksOn, putAll } from '#lib/blockStore.js'
   import { getIPFS } from '#lib/ipfs.js'
   import { mirror } from '#lib/mirror.js'
   import settings from '#lib/settings.svelte.js'
+  import { encodeUpdate, signedUpdate } from '#lib/updates.js'
   import { pending, type PendingSpot } from '#lib/remotes/pending.remote.js'
   import { stage } from '#lib/remotes/stage.remote.js'
   import { preparePublish } from '#lib/remotes/preparePublish.remote.js'
@@ -166,11 +168,27 @@
         )
         return
       }
-      const prepared = await preparePublish(comment ? { comment } : {})
+      const said = comment || undefined
+      const prepared = await preparePublish(said ? { comment: said } : {})
       if(prepared.nothing) {
         status = say('Nothing is staged to publish.')
         return
       }
+      // Where the server has no Kubo, the publisher’s own stores every
+      // block, & the Update too before it’s committed, so the server
+      // never records one that nothing holds.
+      const { store } = prepared
+      const own = store ? blocksOn(getIPFS(), { timeout: settings.ipfsTimeout }) : null
+      const stored = async (put: () => Promise<unknown>) => {
+        try {
+          await put()
+          return true
+        } catch(err) {
+          status = say(`Storing the changes on your IPFS node at ${settings.ipfsAPI} failed: ${messageOf(err)}`)
+          return false
+        }
+      }
+      if(own && !await stored(() => putAll(own, store!.blocks.map((bytes) => ({ bytes }))))) return
       status = { kind: 'waiting', included: prepared.included }
       const { typedData } = prepared
       let signature: string
@@ -186,15 +204,19 @@
         status = say('Publish cancelled. Your changes are still pending.')
         return
       }
+      if(own) {
+        const update = signedUpdate({ ...typedData.message, signature, createdAt: store!.createdAt, comment: said })
+        if(!await stored(async () => own.put((await encodeUpdate(update)).bytes))) return
+      }
       const { cid, sequence, device } = (
         await commitPublish({ plan: prepared.plan, signature })
       )
-      receipt = { cid, sequence, comment }
+      receipt = { cid, sequence, comment: said ?? '' }
       comment = ''
       status = { kind: 'idle' }
       dialog!.close()
       published!.showModal()
-      if(settings.useKubo) {
+      if(settings.useKubo || own) {
         void mirror({
           ipfs: getIPFS(), cid: CID.parse(cid), author: typedData.message.author, device, sequence,
         })
