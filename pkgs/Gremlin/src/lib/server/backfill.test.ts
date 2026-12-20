@@ -4,9 +4,10 @@ import settings from '#lib/settings.svelte.js'
 import {
   assertLocalGraph, backfillRepresentations, lockSequences,
 } from '#lib/server/backfill.js'
+import { usersRoot } from '#lib/server/janusgraph.js'
 import { addSpot, testAccount, transaction, type Id } from '#lib/server/testing.js'
 
-const { merge: Merge, statics: __, t: T } = gremlin.process
+const { merge: Merge, statics: __ } = gremlin.process
 type Source = ReturnType<typeof transaction>['source']
 
 let source: Source
@@ -33,7 +34,7 @@ describe('backfillRepresentations', () => {
     address = testAccount().address.toLowerCase()
     const createdAt = '2026-11-17T00:00:00.000Z'
     await (
-      source.mergeV(new Map([[T.label, 'Users']]))
+      source.mergeV(usersRoot())
       .option(Merge.onCreate, { createdAt })
       .as('users')
       .addV('User').property('address', address)
