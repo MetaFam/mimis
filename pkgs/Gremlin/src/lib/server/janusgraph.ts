@@ -102,6 +102,64 @@ export const usersRoot = () => (
 )
 
 /**
+ * `Users` -INCLUDES-> `User{address}`, merged, as a traversal at the
+ * `User`, labeled `user`.
+ */
+const mergeUser = (
+  { source, address, createdAt }:
+  { source: GraphTraversalSource, address: string, createdAt: string },
+) => (
+  source
+  .mergeV(usersRoot())
+  .option(Merge.onCreate, { createdAt })
+  .as('users')
+
+  .mergeV(new Map([[T.label, 'User'], ['address', address]]))
+  .option(Merge.onCreate, { createdAt })
+  .as('user')
+
+  .mergeE(new Map([
+    [T.label, 'INCLUDES'],
+    [Direction.out, Merge.outV],
+    [Direction.in, Merge.inV],
+  ]))
+  .option(Merge.outV, __.select('users'))
+  .option(Merge.inV, __.select('user'))
+  .option(Merge.onCreate, { createdAt, author: address })
+
+  .select('user')
+)
+
+/**
+ * The id of the root Spot `address` `WRITES`, made, with its `User`,
+ * if there’s none, as after the database is reset.
+ */
+export async function rootFor(
+  { source = g(), address, now: createdAt = new Date().toISOString() }:
+  { source?: GraphTraversalSource, address: string, now?: string },
+) {
+  const { value } = await (
+    mergeUser({ source, address, createdAt })
+    .coalesce(
+      __.out('WRITES').hasLabel('Spot').limit(1),
+      (
+        __.addV('Spot')
+        .property('createdAt', createdAt)
+        .property('uuid', uuidV7())
+        .as('root')
+        .addE('WRITES')
+        .from_('user')
+        .select('root')
+      ),
+    )
+    .id()
+    .next()
+  )
+  if(value == null) throw new Error(`Couldn’t make a root Spot for ${address}.`)
+  return value as Id
+}
+
+/**
  * `Users` → `User{address}` → `Device{uuid: device}` → `Updates`,
  * merged, so each author’s Device is recorded once however often its
  * Updates arrive. The `Updates` id.
@@ -116,25 +174,7 @@ export async function mergeDevice(
   },
 ) {
   const { value } = await (
-    source
-    .mergeV(usersRoot())
-    .option(Merge.onCreate, { createdAt })
-    .as('users')
-
-    .mergeV(new Map([[T.label, 'User'], ['address', address]]))
-    .option(Merge.onCreate, { createdAt })
-    .as('user')
-
-    .mergeE(new Map([
-      [T.label, 'INCLUDES'],
-      [Direction.out, Merge.outV],
-      [Direction.in, Merge.inV],
-    ]))
-    .option(Merge.outV, __.select('users'))
-    .option(Merge.inV, __.select('user'))
-    .option(Merge.onCreate, { createdAt, author: address })
-
-    .select('user')
+    mergeUser({ source, address, createdAt })
     .coalesce(
       __.out('USES').has('Device', 'uuid', device),
       (
@@ -179,40 +219,23 @@ export async function base() {
   )
   const [device = uuidV7()] = devices as Array<string>
   await mergeDevice({ source, address, device, now })
-
-  await (
-    user()
-    .as('user')
-    .coalesce(
-      __.out('WRITES').hasLabel('Spot'),
-      (
-        __.addV('Spot')
-        .property('createdAt', now)
-        .property('uuid', uuidV7())
-        .as('root')
-        .addE('WRITES')
-        .from_('user')
-        .select('root')
-      ),
-    )
-    .next()
-  )
-  checkedBase = true
+  checkedBases.add(address)
 }
 
-let checkedBase = false
+// Per address: the device is merged once a process. The root isn’t
+// trusted to this, as it can go away with a reset database.
+const checkedBases = new Set<string>()
 export async function verifyBase() {
-  if(!checkedBase) await base()
+  const address = (await getSessionAddress({ throw: true }))!
+  if(!checkedBases.has(address)) await base()
 }
 
-
+/** The signed-in user’s root Spot, made if it’s missing. */
 export async function writeLayer() {
-  const [, address] = await Promise.all([
-    await verifyBase(),
-    await getSessionAddress({ throw: true }),
-  ])
-
-  return layerOf(address!)
+  await verifyBase()
+  const address = (await getSessionAddress({ throw: true }))!
+  const source = g()
+  return source.V(await rootFor({ source, address }))
 }
 
 export const layerOf = (address: string, source = g()) => (

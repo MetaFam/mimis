@@ -1,7 +1,7 @@
 import gremlin from 'gremlin'
 import { v7 as uuidV7 } from 'uuid'
 import { predecessors, rank } from '#lib/rank.js'
-import { edgeAt, edgeId, layerOf, writeAll } from '#lib/server/janusgraph.js'
+import { edgeAt, edgeId, rootFor, writeAll } from '#lib/server/janusgraph.js'
 
 const { statics: __, order: Order } = gremlin.process
 type GraphTraversalSource = (
@@ -266,7 +266,7 @@ export async function spotAt(
   { source, address, path, now }:
   { source: GraphTraversalSource, address: string, path: Array<string>, now: string },
 ) {
-  let traversal = layerOf(address, source)
+  let traversal = source.V(await rootFor({ source, address, now }))
   for(const name of path) {
     traversal = (
       traversal
@@ -288,7 +288,6 @@ export async function spotAt(
     )
   }
   const { value } = await traversal.id().next()
-  if(value == null) throw new Error(`No root Spot for ${address}.`)
   return value as Id
 }
 
