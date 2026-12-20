@@ -1,6 +1,5 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
-  import RenameDialog from './RenameDialog.svelte'
   import { listing, type Listing } from '#lib/remotes/listing.remote.js'
   import { published as readPublished } from '#lib/remotes/published.remote.js'
   import type { Reference } from '#lib/links.js'
@@ -27,8 +26,6 @@
     onerror?: (msg: string) => void
   } = $props()
   let selected = $state<number | null>(null)
-  /** The crumbs, the root’s & those after it, up to the one renamed. */
-  let renaming = $state<Array<string> | null>(null)
   /** A thumbnail of the best Content, if it shows, or its type’s icon. */
   const iconOf = ({ type, cid }: Listing['contents'][number]) => {
     const { icon, glyph, displayable } = iconFor(type as KnownTypes)
@@ -97,24 +94,9 @@
       {#if here && here.contents.length > 0}
         {@render facet(here, decoded, inContents)}
       {/if}
-      {#if idx > 0 && address && !published}
-        <button
-          class="rename"
-          title="Rename “{decoded}”"
-          onclick={() => renaming = toHere}
-        >✎</button>
-      {/if}
     </li>
   {/each}
 </ol>
-{#if renaming}
-  <RenameDialog
-    path={renaming.slice(0, -1)}
-    name={renaming.at(-1)!}
-    {onerror}
-    onclose={() => renaming = null}
-  />
-{/if}
 
 {#snippet facet(
   { contents, children }: Pick<Listing, 'contents' | 'children'>, name: string, inContents: boolean
@@ -159,15 +141,6 @@
       height: 1.5em;
     }
 
-    button.rename {
-      opacity: 0;
-      margin-inline: 0.5ch 0;
-
-      li:hover &, &:focus-visible {
-        opacity: 1;
-      }
-    }
-
     li.contents {
       outline: 2px solid currentColor;
       outline-offset: 0.1em;
@@ -196,7 +169,7 @@
       }
     }
 
-    button:not(.rename, .facet) {
+    button:not(.facet) {
       margin-inline-end: 0.5ch;
       transition: rotate 0.2s ease-in-out;
 

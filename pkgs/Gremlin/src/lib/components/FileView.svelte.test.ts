@@ -63,43 +63,14 @@ describe('FileView', () => {
   })
 })
 
-describe('renaming from the breadcrumbs (US3)', () => {
+describe('the breadcrumbs', () => {
   const crumbs = () => [...document.querySelectorAll('#crumbs li')]
-  const pencil = (crumb: Element) => crumb.querySelector<HTMLButtonElement>('button.rename')
 
-  it('offers a rename on every crumb but the root, when signed in (FR-002)', async () => {
+  it('offers no rename on any crumb, even when signed in: renames are in an entry’s menu', async () => {
     await render(FileView, { props: { path: ['media', 'book', 'by'], me: '0xme' } })
     await vi.waitFor(() => expect(crumbs()).toHaveLength(4))
-    expect(crumbs().map((crumb) => pencil(crumb) != null)).toEqual([false, true, true, true])
-  })
-
-  it('offers no rename when signed out (FR-009)', async () => {
-    await render(FileView, { props: { path: ['media'], me: null } })
-    await vi.waitFor(() => expect(crumbs()).toHaveLength(2))
-    expect(crumbs().some((crumb) => pencil(crumb) != null)).toBe(false)
-  })
-
-  it('renames a crumb, & the view follows to the same Spot (US3-1)', async () => {
-    await render(FileView, {
-      props: { path: ['media', 'book', 'by', 'Austen'], me: '0xme' },
-    })
-    await vi.waitFor(() => expect(crumbs()).toHaveLength(5))
-    pencil(crumbs()[3])!.click()
-    const dialog = await vi.waitFor(() => {
-      const found = document.querySelector<HTMLDialogElement>('dialog')
-      expect(found?.open).toBe(true)
-      return found!
-    })
-    const input = dialog.querySelector('input')!
-    expect(input.value).toBe('by')
-    input.value = 'author'
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-    ;[...dialog.querySelectorAll('button')].find(({ textContent }) => textContent === 'Rename')!.click()
-    await vi.waitFor(() => expect(renameSpot).toHaveBeenCalledWith({
-      path: ['media', 'book'], from: 'by', to: 'author',
-    }))
-    await vi.waitFor(() => expect(crumbs().map((crumb) => crumb.textContent))
-    .toEqual(expect.arrayContaining([expect.stringContaining('author/')])))
+    expect(document.querySelector('#crumbs button.rename')).toBeNull()
+    expect(document.querySelector('#crumbs [title^="Rename"]')).toBeNull()
   })
 
   it('follows a relocation that covers its path, & ignores one that doesn’t (FR-016)', async () => {
@@ -260,7 +231,6 @@ describe('a path through a users list', () => {
     await render(FileView, { props: { path: ['users', PERSON, 'docs'], me: '0xme' } })
     await vi.waitFor(() => expect(published).toHaveBeenCalledWith({ path: ['users', PERSON, 'docs'] }))
     await vi.waitFor(() => expect(document.querySelectorAll('#crumbs li')).toHaveLength(4))
-    expect(document.querySelector('#crumbs button.rename')).toBeNull()
     expect(document.querySelector('menu.context')).toBeNull()
   })
 

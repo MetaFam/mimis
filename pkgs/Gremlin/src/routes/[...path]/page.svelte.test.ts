@@ -818,7 +818,6 @@ describe('a walk into a user’s tree (017 US2)', () => {
     const user = document.querySelectorAll<HTMLAnchorElement>('#crumbs ol > li > a')[3]
     expect(user.textContent!.trim()).toBe('0xb2b2…b2b2/')
     expect(user.title).toBe(B)
-    expect(document.querySelector('#crumbs button.rename')).toBeNull()
     for(const name of OWN_TREE) await vi.waitFor(() => expect(action(name)?.disabled).toBe(false))
   })
 
