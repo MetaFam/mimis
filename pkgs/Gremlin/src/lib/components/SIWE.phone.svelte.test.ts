@@ -11,7 +11,9 @@ import SIWE from './SIWE.svelte'
 vi.mock('$app/env/public', () => ({ PUBLIC_WALLETCONNECT_PROJECT_ID: 'test' }))
 vi.mock('#lib/wallet/phone.js', async () => (await import('#lib/wallet/fakePhone.js')).phoneModule())
 const remotes = vi.hoisted(() => ({ whoami: vi.fn(), logout: vi.fn() }))
-vi.mock('#lib/remotes/whoami.remote.js', () => ({ whoami: remotes.whoami }))
+vi.mock('#lib/remotes/whoami.remote.js', async () => ({
+  whoami: (await import('#lib/wallet/fakeQuery.js')).fakeQuery(() => remotes.whoami()),
+}))
 vi.mock('#lib/remotes/logout.remote.js', () => ({ logout: remotes.logout }))
 
 const server = vi.fn(async (url: string, init?: RequestInit) => {

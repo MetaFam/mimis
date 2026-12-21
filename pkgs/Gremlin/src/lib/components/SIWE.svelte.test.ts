@@ -9,18 +9,22 @@ import { session } from '#lib/wallet/session.svelte.js'
 import SIWE from './SIWE.svelte'
 
 const remotes = vi.hoisted(() => ({ whoami: vi.fn(), logout: vi.fn() }))
-vi.mock('#lib/remotes/whoami.remote.js', () => ({ whoami: remotes.whoami }))
+vi.mock('#lib/remotes/whoami.remote.js', async () => ({
+  whoami: (await import('#lib/wallet/fakeQuery.js')).fakeQuery(() => remotes.whoami()),
+}))
 vi.mock('#lib/remotes/logout.remote.js', () => ({ logout: remotes.logout }))
 const { ensNameOf } = vi.hoisted(() => ({ ensNameOf: vi.fn<(address: string) => Promise<string | null>>() }))
 vi.mock('#lib/ens.js', async (original) => ({ ...await original<object>(), ensNameOf }))
 
-const server = vi.fn(async (url: string, init?: RequestInit) => {
+/** The server’s nonce & verify endpoints, checking signatures for real. */
+const answer = async (url: string, init?: RequestInit) => {
   const body = JSON.parse(init?.body as string)
   if(url === '/api/auth/nonce') return Response.json({ nonce: 'abcdefgh12345678' })
   const { address } = parseSiweMessage(body.message)
   const ok = await verifyMessage({ address: address!, message: body.message, signature: body.signature })
   return ok ? Response.json({ address }) : new Response(null, { status: 401, statusText: 'Bad signature' })
-})
+}
+const server = vi.fn(answer)
 
 let fake: FakeWallet
 
@@ -414,5 +418,89 @@ describe('SIWE’s errors outside a sign-in', () => {
     const disconnect = [...document.querySelectorAll('button')].find(({ textContent }) => textContent?.trim() === 'Disconnect')!
     disconnect.click()
     await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith('Disconnecting failed: “Network down.”'))
+  })
+})
+
+describe('SIWE when one visitor follows another', () => {
+  /** The session cookie, as the server sets, reads & clears it. */
+  let cookie: string | null
+  const button = (name: string) => (
+    [...document.querySelectorAll('button')].find(({ textContent }) => textContent?.trim() === name)!
+  )
+  const opened = async () => {
+    const onerror = vi.fn()
+    const screen = await render(SIWE, { onerror })
+    await vi.waitFor(() => expect(remotes.whoami).toHaveBeenCalled())
+    const { open } = screen.component as unknown as { open: () => Promise<void> }
+    /** Presses to sign in, choosing the fake in the picker. */
+    const press = async () => {
+      const opening = open()
+      await choose()
+      await opening
+    }
+    return { press, onerror }
+  }
+
+  beforeEach(() => {
+    cookie = null
+    remotes.whoami.mockImplementation(async () => cookie)
+    remotes.logout.mockImplementation(async () => {
+      cookie = null
+    })
+    server.mockImplementation(async (url, init) => {
+      const res = await answer(url, init)
+      if(url === '/api/auth/verify' && res.ok) {
+        const { address } = await res.clone().json() as { address: string }
+        cookie = address.toLowerCase()
+      }
+      return res
+    })
+  })
+
+  afterEach(() => {
+    server.mockImplementation(answer)
+  })
+
+  it('signs the next visitor in after the first disconnects', async () => {
+    const { press, onerror } = await opened()
+    await press()
+    const first = fake.address
+    expect(session.me).toBe(first)
+    button('Disconnect').click()
+    await vi.waitFor(() => expect(session.me).toBeNull())
+    expect(cookie).toBeNull()
+    fake.switchTo(KEY_B)
+    await press()
+    expect(session.me).toBe(fake.address)
+    expect(fake.address).not.toBe(first)
+    expect(cookie).toBe(fake.address.toLowerCase())
+    expect(signs()).toBe(2)
+    expect(onerror).not.toHaveBeenCalled()
+  })
+
+  it('signs the next visitor in with one press, ending another account’s session', async () => {
+    cookie = fake.address.toLowerCase()
+    const { press, onerror } = await opened()
+    await vi.waitFor(() => expect(session.me).toBe(cookie))
+    fake.switchTo(KEY_B)
+    await press()
+    expect(session.me).toBe(fake.address)
+    expect(cookie).toBe(fake.address.toLowerCase())
+    expect(remotes.logout).toHaveBeenCalledOnce()
+    expect(signs()).toBe(1)
+    expect(onerror).not.toHaveBeenCalled()
+  })
+
+  it('asks the server afresh after a sign-out, not taking up the session just ended', async () => {
+    cookie = fake.address.toLowerCase()
+    await opened()
+    await vi.waitFor(() => expect(session.me).toBe(cookie))
+    button('Disconnect').click()
+    await vi.waitFor(() => expect(session.me).toBeNull())
+    fake.switchTo(KEY_B)
+    const { press } = await opened()
+    await press()
+    expect(session.me).toBe(fake.address)
+    expect(remotes.logout).toHaveBeenCalledOnce()
   })
 })

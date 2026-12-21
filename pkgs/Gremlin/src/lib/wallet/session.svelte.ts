@@ -8,6 +8,8 @@ let me = $state<string | null>(null)
 let resumed: Promise<string | null> | null = null
 let signingIn: Promise<Hex> | null = null
 let signingOut: Promise<void> | null = null
+/** Counts sign-ins & sign-outs, so an answer asked for before one is known to be stale. */
+let changes = 0
 
 const post = (url: string, body: object) => (
   fetch(url, {
@@ -24,7 +26,9 @@ const refusal = async (res: Response) => {
 }
 
 const signIn = async () => {
-  const connection = wallet.connection
+  console.debug({ wallet })
+  const connection = wallet?.connection
+  if(!connection) console.debug('No wallet is connected.')
   if(!connection) throw new Error('No wallet is connected.')
   const { address, chainId } = connection
   const issued = await post('/api/auth/nonce', { address })
@@ -44,6 +48,8 @@ const signIn = async () => {
   const verified = await post('/api/auth/verify', { message, signature })
   if(!verified.ok) throw await refusal(verified)
   me = address
+  changes++
+  console.debug({ me })
   return address
 }
 
@@ -55,13 +61,22 @@ export const session = {
   /** Takes up the server’s session, asking it once until the next sign-out. */
   resume() {
     if(!browser) return Promise.resolve(null)
+    console.debug({ ME: me, resumed })
     resumed ??= (async () => {
-      me = await whoami() ?? null
+      const asked = changes
+      // Refreshed: a query keeps its answer for as long as anything holds it,
+      // & one from before a sign-in or sign-out is someone else’s.
+      const asking = whoami()
+      await asking.refresh()
+      const address = await asking ?? null
+      if(asked === changes) me = address
+      console.debug({ ME2: me })
       return me
     })().catch((err) => {
       resumed = null
       throw err
     })
+    console.debug({ ME: JSON.stringify(me), resumed })
     return resumed
   },
   signIn() {
@@ -76,6 +91,7 @@ export const session = {
     signingOut ??= (async () => {
       await logout()
       me = null
+      changes++
     })().finally(() => {
       signingOut = null
     })

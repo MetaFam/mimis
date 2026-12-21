@@ -148,10 +148,11 @@ export async function redeemExchangeCode(code: string) {
   }
 }
 
-export function clearSessionCookie(): string {
-  return (
-    `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`
-  )
+/** Ends the session of the request being answered. */
+export function clearSessionCookie() {
+  getRequestEvent().cookies.delete(SESSION_COOKIE, {
+    path: '/', httpOnly: true, secure: true, sameSite: 'lax',
+  })
 }
 
 export async function getSessionAddress(opts: { throw?: boolean } = {}) {

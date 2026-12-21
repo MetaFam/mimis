@@ -72,6 +72,7 @@
 
   /** Signs in, asking for a wallet first if none is connected. */
   export function open() {
+    console.debug({ wallet })
     opening ??= (async () => {
       try {
         if(!wallet.connection && !await wallet.connect()) {

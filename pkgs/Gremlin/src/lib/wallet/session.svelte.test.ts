@@ -7,7 +7,9 @@ import { wallet } from './wallet.svelte.js'
 import { session } from './session.svelte.js'
 
 const remotes = vi.hoisted(() => ({ whoami: vi.fn(), logout: vi.fn() }))
-vi.mock('#lib/remotes/whoami.remote.js', () => ({ whoami: remotes.whoami }))
+vi.mock('#lib/remotes/whoami.remote.js', async () => ({
+  whoami: (await import('#lib/wallet/fakeQuery.js')).fakeQuery(() => remotes.whoami()),
+}))
 vi.mock('#lib/remotes/logout.remote.js', () => ({ logout: remotes.logout }))
 
 const NONCE = 'abcdefgh12345678'
@@ -67,6 +69,19 @@ describe('session.resume() (FR-006)', () => {
     await Promise.all([session.resume(), session.resume()])
     await session.resume()
     expect(remotes.whoami).toHaveBeenCalledOnce()
+  })
+
+  it('keeps a sign-in made while the server was being asked', async () => {
+    let answer!: (address: string | null) => void
+    remotes.whoami.mockReturnValue(new Promise((resolve) => {
+      answer = resolve
+    }))
+    const resuming = session.resume()
+    await connect()
+    await session.signIn()
+    answer(null)
+    await resuming
+    expect(session.me).toBe(fake.address)
   })
 
   it('leaves no one signed in without a session', async () => {
