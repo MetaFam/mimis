@@ -1,0 +1,101 @@
+import { browser } from '$app/env'
+import type { Hex } from 'viem'
+import { logout } from '#lib/remotes/logout.remote.js'
+import { whoami } from '#lib/remotes/whoami.remote.js'
+import { wallet } from './wallet.svelte.js'
+
+let me = $state<string | null>(null)
+let resumed: Promise<string | null> | null = null
+let signingIn: Promise<Hex> | null = null
+let signingOut: Promise<void> | null = null
+
+const post = (url: string, body: object) => (
+  fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+)
+
+/** Why the server refused, as SvelteKit’s error body or the status line says. */
+const refusal = async (res: Response) => {
+  const { message } = await res.json().catch(() => ({})) as { message?: unknown }
+  return new Error(typeof message === 'string' && message ? message : res.statusText || `The server answered ${res.status}.`)
+}
+
+const signIn = async () => {
+  const connection = wallet.connection
+  if(!connection) throw new Error('No wallet is connected.')
+  const { address, chainId } = connection
+  const issued = await post('/api/auth/nonce', { address })
+  if(!issued.ok) throw await refusal(issued)
+  const { nonce } = await issued.json() as { nonce: string }
+  const { createSiweMessage } = await import('viem/siwe')
+  const message = createSiweMessage({
+    domain: location.host,
+    address,
+    statement: 'Sign in to Mïmis.',
+    uri: location.origin,
+    version: '1',
+    chainId,
+    nonce,
+  })
+  const signature = await wallet.signMessage(message)
+  const verified = await post('/api/auth/verify', { message, signature })
+  if(!verified.ok) throw await refusal(verified)
+  me = address
+  return address
+}
+
+export const session = {
+  /** The signed-in address, as the server vouched for it. */
+  get me() {
+    return me
+  },
+  /** Takes up the server’s session, asking it once until the next sign-out. */
+  resume() {
+    if(!browser) return Promise.resolve(null)
+    resumed ??= (async () => {
+      me = await whoami() ?? null
+      return me
+    })().catch((err) => {
+      resumed = null
+      throw err
+    })
+    return resumed
+  },
+  signIn() {
+    signingIn ??= signIn().finally(() => {
+      signingIn = null
+    })
+    return signingIn
+  },
+  signOut() {
+    resumed = null
+    if(!me) return Promise.resolve()
+    signingOut ??= (async () => {
+      await logout()
+      me = null
+    })().finally(() => {
+      signingOut = null
+    })
+    return signingOut
+  },
+}
+
+// These follow the account’s state, not dialogs’ events, so they see silent
+// reconnects & switches made in the wallet itself, whichever component is mounted.
+if(browser) {
+  $effect.root(() => {
+    let wasLost = wallet.lost
+    $effect(() => {
+      const { connection, lost } = wallet
+      const ended = lost === 'ended' && wasLost !== 'ended'
+      wasLost = lost
+      if(!me) return
+      if(ended || (connection && connection.address.toLowerCase() !== me.toLowerCase())) {
+        void session.signOut()
+      }
+    })
+  })
+}

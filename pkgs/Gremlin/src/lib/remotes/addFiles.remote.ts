@@ -2,6 +2,7 @@ import * as v from 'valibot'
 import { error, isHttpError } from '@sveltejs/kit'
 import { command } from '$app/server'
 import { listing } from './listing.remote'
+import { ranking } from './ranking.remote'
 import settings from '#lib/settings.svelte.js'
 import { splitName } from '#lib/mimetypes.js'
 import { putRepresentation } from '#lib/server/edits.js'
@@ -112,6 +113,8 @@ export const addFiles = command(
       })
 
       void listing({ path }).refresh()
+      // A Spot’s Contents screen shows its ranking, not its listing.
+      void ranking({ path }).refresh()
 
       return values
     } catch(err) {

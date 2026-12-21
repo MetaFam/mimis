@@ -95,6 +95,16 @@ describe('GET /api/picture/… (019 R3)', () => {
     expect(redirected(await pictureAt(users(form(A.address))))).toBe(toHTTP({ cid: picture }))
   })
 
+  it('redirects to the image on the root a listed name’s device published', async () => {
+    const A = testAccount()
+    const address = A.address.toLowerCase()
+    const pictures = [await cid('first'), await cid('second')]
+    const [first, second] = [await publish(A, [{ cid: pictures[0], type: 'image/png' }]), await publish(A, [{ cid: pictures[1], type: 'image/png' }])]
+    expect(redirected(await pictureAt(users(`?author=${address}&device=${first}`)))).toBe(toHTTP({ cid: pictures[0] }))
+    expect(redirected(await pictureAt(users(`?author=${address}&device=${second}`)))).toBe(toHTTP({ cid: pictures[1] }))
+    expect(redirected(await pictureAt(users(`?author=${address}`)))).toBe(toHTTP({ cid: pictures[1] }))
+  })
+
   it('redirects to the gateway the browser has set', async () => {
     const A = testAccount()
     const picture = await cid('picture')

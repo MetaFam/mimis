@@ -200,14 +200,21 @@
   {#if published}
     {@render table(contents, false)}
   {:else}
-    {#await ranking({ path })}
-      {@render table(contents, false)}
-    {:then ranked}
-      {@render table(ranked, true)}
-    {:catch err}
-      {@render table(contents, false)}
-      <p class="note">{message(err)}</p>
-    {/await}
+    <!--
+      Awaited in the template, not by `{#await}`: inside the page’s own
+      awaits, `{#await}` trips Svelte’s “Batch has scheduled effects”
+      invariant as it loads, & then never redraws a refreshed ranking.
+    -->
+    <svelte:boundary>
+      {@render table(await ranking({ path }), true)}
+      {#snippet pending()}
+        {@render table(contents, false)}
+      {/snippet}
+      {#snippet failed(err)}
+        {@render table(contents, false)}
+        <p class="note">{message(err)}</p>
+      {/snippet}
+    </svelte:boundary>
     {@render adding()}
   {/if}
 </section>

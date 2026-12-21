@@ -1,13 +1,12 @@
 <script lang="ts">
   import { isHttpError } from '@sveltejs/kit'
+  import { untrack } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
   import { CID } from 'multiformats/cid'
-  import { getConnection, signTypedData } from '@wagmi/core'
   import FoldingList from './FoldingList.svelte'
   import { toHTTP } from '#lib'
   import { comparePaths } from '#lib/names.js'
   import { below, FOLD_OVER, nest, type Row } from '#lib/pendingTree.js'
-  import { getWagmiAdapter } from '#lib/appkit.js'
   import { blocksOn, putAll } from '#lib/blockStore.js'
   import { getIPFS } from '#lib/ipfs.js'
   import { mirror } from '#lib/mirror.js'
@@ -17,6 +16,8 @@
   import { stage } from '#lib/remotes/stage.remote.js'
   import { preparePublish } from '#lib/remotes/preparePublish.remote.js'
   import { commitPublish } from '#lib/remotes/commitPublish.remote.js'
+  import { noteFor } from '#lib/signin.js'
+  import { AccountChanged, wallet } from '#lib/wallet/wallet.svelte.js'
   import spinner from '#assets/spinner.svg'
 
   let { me = null }: { me?: string | null } = $props()
@@ -40,7 +41,7 @@
   /** Spots with changes waiting to be saved, by how many. */
   const saving = new SvelteMap<Id, number>()
   let queue = Promise.resolve()
-  let wallet = $state<string | null>(null)
+  let shown = false
   let comment = $state('')
   let busy = $state(false)
   let status = $state<Status>({ kind: 'idle' })
@@ -51,18 +52,32 @@
   const toggle = (row: Row) => {
     folds[keyOf(row)] = !folded(row)
   }
-  const ready = $derived(!!me && !!wallet)
+  const walletAddress = $derived(wallet.connection?.address ?? null)
+  const ready = $derived(!!me && !!walletAddress)
   const rows = $derived(spots ? nest(spots) : [])
   const staged = $derived(spots?.filter(({ staged }) => staged) ?? [])
   const unstaged = $derived(spots?.filter(({ staged }) => !staged) ?? [])
   const settled = $derived(!busy && saving.size === 0)
   const canPublish = $derived(ready && settled && staged.length > 0)
 
-  const config = () => getWagmiAdapter().wagmiConfig
+  const mismatch = (address: string) => (
+    say(`Your wallet is connected as ${address}, but you’re signed in as ${me}.`)
+  )
   const label = (path: Array<string>) => (
     path.length === 0 ? '/' : `${path.join('/')}/`
   )
   const say = (text: string): Status => ({ kind: 'message', text })
+
+  let unconnected = $state('')
+  const connect = async () => {
+    unconnected = ''
+    try {
+      await wallet.connect()
+    } catch(err) {
+      console.error({ 'Connect Error': err })
+      unconnected = noteFor(err, 'Connecting failed')
+    }
+  }
   const why: Record<string, string> = {
     connect: 'to connect', new: 'new', move: 'moved',
   }
@@ -70,12 +85,16 @@
     isHttpError(err) ? err.body.message : (err as Error).message
   )
 
+  // A wallet may connect while the dialog is open.
+  $effect(() => {
+    if(ready && shown) untrack(load)
+  })
+
   function load() {
     folds = {}
     spots = undefined
     failed = undefined
-    wallet = getConnection(config()).address ?? null
-    if(!me || !wallet) return
+    if(!ready) return
     // `pending()` answers from the cache, as it stood when the dialog
     // last opened, & the tree may have changed since.
     const fresh = pending()
@@ -160,12 +179,9 @@
   async function publish() {
     busy = true
     try {
-      wallet = getConnection(config()).address ?? null
-      if(!wallet) return
-      if(wallet.toLowerCase() !== me?.toLowerCase()) {
-        status = say(
-          `Your wallet is connected as ${wallet}, but you’re signed in as ${me}.`
-        )
+      if(!walletAddress) return
+      if(walletAddress.toLowerCase() !== me?.toLowerCase()) {
+        status = mismatch(walletAddress)
         return
       }
       const said = comment || undefined
@@ -193,15 +209,19 @@
       const { typedData } = prepared
       let signature: string
       try {
-        signature = await signTypedData(config(), {
+        signature = await wallet.signTypedData({
           ...typedData,
           message: {
             ...typedData.message,
             sequence: BigInt(typedData.message.sequence),
           },
         })
-      } catch {
-        status = say('Publish cancelled. Your changes are still pending.')
+      } catch(err) {
+        status = (
+          err instanceof AccountChanged
+            ? mismatch(err.address)
+            : say('Publish cancelled. Your changes are still pending.')
+        )
         return
       }
       if(own) {
@@ -233,7 +253,8 @@
   id="publish"
   bind:this={dialog}
   ontoggle={(evt) => {
-    if((evt as ToggleEvent).newState === 'open') load()
+    shown = (evt as ToggleEvent).newState === 'open'
+    if(shown) load()
   }}
 >
   <h2>Publish</h2>
@@ -265,7 +286,7 @@
   {/if}
   <output aria-live="polite">
     {#if !ready}
-      Connect a wallet to publish.
+      {unconnected || 'Connect a wallet to publish.'}
     {:else if status.kind === 'message'}
       {status.text}
     {:else if status.kind === 'waiting'}
@@ -280,6 +301,9 @@
       <p>Waiting for your wallet…</p>
     {/if}
   </output>
+  {#if !walletAddress}
+    <button type="button" onclick={connect}>Connect</button>
+  {/if}
   <button type="button" class="close" aria-label="Close dialog" command="close" commandfor="publish">✘</button>
 </dialog>
 

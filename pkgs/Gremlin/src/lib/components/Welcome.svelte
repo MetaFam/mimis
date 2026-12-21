@@ -1,6 +1,7 @@
 <script lang="ts">
   import logo from '#assets/logo.svg'
   import SIWE from '#lib/components/SIWE.svelte'
+  import { NO_WALLET } from '#lib/signin.js'
 
   let {
     compact = false,
@@ -56,7 +57,9 @@
   </div>
   <div class="sign-in">
     <button onclick={signIn} disabled={waiting}>Sign in with a wallet</button>
-    <p role="status">{note}</p>
+    <p role="status">
+      {#if note === NO_WALLET}Signing in needs <a href="https://ethereum.org/wallets/find-wallet/" target="_blank" rel="noopener">a wallet</a>: a browser extension or, where offered, a phone wallet app.{:else}{note}{/if}
+    </p>
   </div>
   <SIWE bind:this={siwe} bind:me button={false} onerror={failed} onclose={closed}/>
 </section>

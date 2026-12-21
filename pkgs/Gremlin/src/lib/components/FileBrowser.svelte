@@ -1,6 +1,7 @@
 <script lang="ts">
   import { isHttpError } from '@sveltejs/kit'
   import { resolve } from '$app/paths'
+  import { goto } from '$app/navigation'
   import ChoicesTable from './ChoicesTable.svelte'
   import ContentView from './ContentView.svelte'
   import VersionsTable from './VersionsTable.svelte'
@@ -16,7 +17,7 @@
     published as readPublished, publishedVersions,
     type Conglomeration, type Entries, type Entry, type Missing, type PublishedListing, type Refused,
   } from '#lib/remotes/published.remote.js'
-  import type { Reference } from '#lib/links.js'
+  import { publishedOf, type Reference } from '#lib/links.js'
   import { dropGenerator, menuOn, navigateOnClick, toHTTP } from '#lib'
   import settings, { type DetailsView } from '#lib/settings.svelte.js'
   import { sizeOf } from '#lib/size.js'
@@ -315,10 +316,19 @@
     resolve('/api/picture/[...path]', { path: at.map(encodeURIComponent).join('/') })
   )
 
-  /** An entry a script computes: inert, & opened by its name. */
+  /** The tree an entry named by the site’s query for it, as a users list names a device, leads to. */
+  const treeOf = (name: string) => {
+    if(!name.startsWith('?')) return null
+    const tree = publishedOf(new URLSearchParams(name))
+    return tree && tree !== 'malformed' && tree.author ? tree : null
+  }
+
+  /** An entry a script computes: inert, & opened by its name, or at the root of the tree it names. */
   function entryTile({ name, contents, by }: Entry & { by?: string }): Shown {
     const { type, size, choices, src } = faceOf(contents ?? [], name)
     const at = [...path, name]
+    const tree = treeOf(name)
+    const href = tree ? addressOf(SPOTS, [], tree) : addressOf(SPOTS, at)
     return {
       type,
       size,
@@ -328,8 +338,8 @@
       name: shortened(name),
       label: name,
       at,
-      href: addressOf(SPOTS, at),
-      go: enter,
+      href,
+      go: tree ? () => goto(resolve(href)) : enter,
       menu: undefined,
       drag: null,
       childCount: null,
@@ -834,6 +844,8 @@
           -webkit-box-orient: vertical;
           line-clamp: 2;
           overflow: hidden;
+          /* A users list’s name puts its device under its address. */
+          white-space: pre-line;
         }
 
         & .choices {
@@ -938,6 +950,10 @@
       & .count {
         text-align: end;
         font-variant-numeric: tabular-nums;
+      }
+
+      & td:nth-of-type(2) a {
+        white-space: pre-line;
       }
     }
 

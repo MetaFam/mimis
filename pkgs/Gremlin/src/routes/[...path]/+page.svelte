@@ -84,18 +84,26 @@
     logDialog?.showModal()
   }
 
+  // The address follows what’s shown, & only that: a navigation of its
+  // own, by a plain link or Back, isn’t undone before `afterNavigate`
+  // has shown where it went.
   $effect(() => {
-    const current = (
-      page.url.pathname.split('/').map(decodeURI).filter(Boolean)
-    )
-    if(
-      current.join('/') === path.join('/')
-      && queryOf(viewOf(page.url.searchParams)) === queryOf(view)
-    ) return
-    const at = resolve(path.length > 0 ? `${path.join('/')}/` : '')
+    const wanted = path.join('/')
+    const asked = queryOf(view)
+    const at = resolve(path.length > 0 ? `${wanted}/` : '')
     // `resolve()` takes no query, so the asked-for view rides after it.
-    // eslint-disable-next-line svelte/no-navigation-without-resolve
-    goto(`${at}${queryOf(view, published ?? undefined)}`, { reset: false })
+    const address = `${at}${queryOf(view, published ?? undefined)}`
+    untrack(() => {
+      const current = (
+        page.url.pathname.split('/').map(decodeURI).filter(Boolean)
+      )
+      if(
+        current.join('/') === wanted
+        && queryOf(viewOf(page.url.searchParams)) === asked
+      ) return
+      // eslint-disable-next-line svelte/no-navigation-without-resolve
+      goto(address, { reset: false })
+    })
   })
 
   /** A link’s site URL, resolved, with its reference in the query. */
@@ -147,7 +155,9 @@
     try {
       const { device, published } = await myDevice()
       if(!published) return null
-      const found = await readPublished({ author, device, path })
+      // Asked after an `await`, so it can’t be followed: read untracked,
+      // since Svelte warns of reactivity lost on a tracked read.
+      const found = await untrack(() => readPublished({ author, device, path }).then((found) => found))
       return 'missing' in found || 'refused' in found ? null : { author, device, path }
     } catch {
       return null
@@ -358,7 +368,7 @@
           />
         </li>
         {#if !banner}
-          <li><SIWE bind:me={whoAmI}/></li>
+          <li><SIWE bind:me={whoAmI} onerror={(msg: string) => (errorMsg = msg)}/></li>
         {/if}
       </ul>
     </menu>

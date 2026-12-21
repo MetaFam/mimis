@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-svelte'
 import { settings } from '#lib/settings.svelte.js'
+import { standIn as wallet } from '#lib/wallet/standIn.svelte.js'
 import type { DirNode } from '../../types'
 import NewSpot from './NewSpot.svelte'
 import NewFiles from './NewFiles.svelte'
@@ -26,8 +27,6 @@ const mocks = vi.hoisted(() => ({
   stage: vi.fn(),
   preparePublish: vi.fn(),
   commitPublish: vi.fn(),
-  signTypedData: vi.fn(),
-  getConnection: vi.fn(),
 }))
 
 vi.mock('#lib/remotes/listing.remote.js', () => ({
@@ -45,10 +44,10 @@ vi.mock('#lib/remotes/pending.remote.js', () => ({ pending: mocks.pending }))
 vi.mock('#lib/remotes/stage.remote.js', () => ({ stage: mocks.stage }))
 vi.mock('#lib/remotes/preparePublish.remote.js', () => ({ preparePublish: mocks.preparePublish }))
 vi.mock('#lib/remotes/commitPublish.remote.js', () => ({ commitPublish: mocks.commitPublish }))
-vi.mock('@wagmi/core', () => ({
-  signTypedData: mocks.signTypedData, getConnection: mocks.getConnection,
+vi.mock('#lib/wallet/wallet.svelte.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  wallet: (await import('#lib/wallet/standIn.svelte.js')).standIn,
 }))
-vi.mock('#lib/appkit.js', () => ({ getWagmiAdapter: () => ({ wagmiConfig: {} }) }))
 
 const DEAD = 'ws://dead:1'
 const saved = {
@@ -279,7 +278,7 @@ const dialogs: Array<Case> = [
       return dialog
     },
     applied: () => (
-      mocks.preparePublish.mock.calls.length + mocks.signTypedData.mock.calls.length > 0
+      mocks.preparePublish.mock.calls.length + wallet.signTypedData.mock.calls.length > 0
     ),
     // Only the ✘ is there to focus before the pending Spots load.
     focused: (dialog) => (
@@ -312,7 +311,7 @@ beforeEach(() => {
     }),
     { refresh: vi.fn() },
   ))
-  mocks.getConnection.mockReturnValue({ address: ME })
+  wallet.connection = { address: ME }
   // A form without a handler of its own would navigate the test page away.
   document.addEventListener('submit', prevent)
 })

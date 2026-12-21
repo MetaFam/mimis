@@ -25,13 +25,15 @@ const AnswerSchema = v.union([
     walk: v.strictObject({
       owner: v.pipe(v.string(), v.regex(/^0x[0-9a-f]{40}$/i), v.toLowerCase()),
       uuid: v.optional(v.string()),
+      device: v.optional(v.pipe(v.string(), v.uuid(), v.toLowerCase())),
       path: v.array(v.string()),
     }),
   }),
   v.strictObject({ list: v.array(v.strictObject({ name: v.string() })) }),
 ])
 
-export type Walk = { owner: string, uuid?: string, path: Array<string> }
+/** Into `owner`’s tree, from `device`’s Updates alone, or every device’s. */
+export type Walk = { owner: string, uuid?: string, device?: string, path: Array<string> }
 /** `contents` are a Spot’s, & absent from what a script lists. */
 export type Entry = { name: string, contents?: Array<Content> }
 export type Entries = { entries: Array<Entry> }
@@ -147,9 +149,9 @@ export async function followed(
 
 /** What’s at the end of `path`, the last of which a script turned into `walk`. */
 export async function walkInto(
-  { walk: { owner, uuid, path: rest }, ...asked }: Asked & { walk: Walk, hops?: number },
+  { walk: { owner, uuid, device, path: rest }, ...asked }: Asked & { walk: Walk, hops?: number },
 ): Promise<Ended> {
-  const ended = await followed({ ...asked, author: owner, path: rest, from: uuid })
+  const ended = await followed({ ...asked, ...(device == null ? {} : { device }), author: owner, path: rest, from: uuid })
   const { result } = ended
   if(!('missing' in result)) return ended
   if(result.missing === 'path') {

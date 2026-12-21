@@ -190,16 +190,63 @@ describe('which side of a Spot the breadcrumbs show', () => {
 })
 
 describe('a published FileView (US2)', () => {
-  it('keeps the author & device in its crumbs’ links', async () => {
-    const author = `0x${'a1'.repeat(20)}`
-    const device = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
-    await render(FileView, { props: { path: ['docs', 'notes'], me: null, published: { author, device } } })
-    await vi.waitFor(() => expect(document.querySelectorAll('#crumbs a')).toHaveLength(3))
-    for(const { href } of document.querySelectorAll<HTMLAnchorElement>('#crumbs a')) {
+  const author = `0x${'a1'.repeat(20)}`
+  const device = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
+  const links = () => [...document.querySelectorAll<HTMLAnchorElement>('#crumbs a')]
+  const shown = async (me: string | null = null) => {
+    await render(FileView, { props: { path: ['docs', 'notes'], me, published: { author, device } } })
+    await vi.waitFor(() => expect(links()).toHaveLength(4))
+  }
+
+  it('keeps the author & device in its crumbs’ links, after the user’s own root', async () => {
+    await shown()
+    for(const { href } of links().slice(1)) {
       expect(new URL(href).search).toBe(`?author=${author}&device=${device}`)
     }
     expect(document.querySelectorAll('#crumbs .rename, #crumbs [draggable="true"]')).toHaveLength(0)
     expect(listing).not.toHaveBeenCalled()
+  })
+
+  it('starts at two roots: the user’s own, then the author’s (US2)', async () => {
+    const me = `0x${'c3'.repeat(20)}`
+    await shown(me)
+    const [own, theirs] = links()
+    expect(`${new URL(own.href).pathname}${new URL(own.href).search}`).toBe('/')
+    expect(own.title).toBe(`Your root: ${me}`)
+    expect(own.querySelector('img')).not.toBeNull()
+    expect(`${new URL(theirs.href).pathname}${new URL(theirs.href).search}`).toBe(`/?author=${author}&device=${device}`)
+    expect(theirs.title).toBe(`${author} on ${device}`)
+    expect(theirs.querySelector('img')).not.toBeNull()
+    expect(theirs.querySelector('.author')!.textContent).toBe('0xA1A1…a1a1')
+  })
+
+  it('pictures each root by the image its tree holds at its root, or else as a root', async () => {
+    const face = { id: 9, uuid: 'face', cid: 'bafyFace', type: 'image/png', size: 1, spot: 1, versions: 1 }
+    const before = listing.getMockImplementation()!
+    listing.mockImplementation((where) => {
+      const listed: Listing = { layers: [1], own: 1, contents: where?.path.length === 0 ? [face] : [], children: [] }
+      return Object.assign(Promise.resolve(listed), { refresh: vi.fn(), current: listed })
+    })
+    // Nothing serves these pictures here: their failures are held back until one is sent.
+    const held = (evt: Event) => evt.stopImmediatePropagation()
+    document.addEventListener('error', held, true)
+    try {
+      await shown(`0x${'c3'.repeat(20)}`)
+      const [own, theirs] = links().map((link) => link.querySelector('img')!)
+      await vi.waitFor(() => expect(own.getAttribute('src')).toContain('bafyFace'))
+      expect(listing).toHaveBeenCalledWith({ path: [] })
+      expect(own.classList.contains('picture')).toBe(true)
+      const asked = `?author=${author}&device=${device}`
+      expect(new URL(theirs.src).pathname).toBe(`/api/picture/users/${encodeURIComponent(asked)}`)
+      document.removeEventListener('error', held, true)
+      // The author has published no picture: their root falls back to a root’s icon.
+      theirs.dispatchEvent(new Event('error'))
+      expect(theirs.classList.contains('picture')).toBe(false)
+      expect(theirs.getAttribute('src')).toContain('root')
+    } finally {
+      document.removeEventListener('error', held, true)
+      listing.mockImplementation(before)
+    }
   })
 })
 

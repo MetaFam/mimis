@@ -22,7 +22,8 @@ export const GET: RequestHandler = async ({ params, cookies }) => {
     throw err
   })
   if(!('walk' in found)) error(404, NONE)
-  const picture = pictureOf(await publishedAt({ source, blocks: kuboBlocks(), author: found.walk.owner, path: [] }))
+  const { owner: author, device } = found.walk
+  const picture = pictureOf(await publishedAt({ source, blocks: kuboBlocks(), author, device, path: [] }))
   if(!picture) error(404, NONE)
   const pattern = cookies.get(Settings.keys.ipfsURLPattern) || undefined
   // Redirected rather than streamed, so a user’s SVG never runs on this site’s origin.

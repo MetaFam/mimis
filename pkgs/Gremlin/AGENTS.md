@@ -63,7 +63,7 @@ The graph has **Account** nodes at the top level connected to a single **Root** 
 
 - **JanusGraph**: Connected via `gremlin` npm package using WebSocket + SASL auth (`src/lib/janusgraph.ts`)
 - **IPFS**: Via `kubo-rpc-client` for local Kubo daemon, with optional Storacha CDN support
-- **Ethereum**: Via `@reown/appkit` + `wagmi` for wallet connection and EIP-712 signing
+- **Ethereum**: Via viem: EIP-6963 browser wallets & WalletConnect phone pairing (`src/lib/wallet/`) for SIWE & EIP-712 signing
 
 ### Routing
 

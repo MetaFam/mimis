@@ -1,11 +1,12 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
+  import { getAddress } from 'viem'
   import { listing, type Listing } from '#lib/remotes/listing.remote.js'
   import { published as readPublished } from '#lib/remotes/published.remote.js'
   import type { Reference } from '#lib/links.js'
   import { dropGenerator, navigateOnClick, toHTTP } from '#lib'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
-  import { shortened } from '#lib/names.js'
+  import { USERS, shortened } from '#lib/names.js'
   import {
     CONTENTS, SPOTS, queryOf, screenOf, type View,
   } from '#lib/views.js'
@@ -32,13 +33,48 @@
     return displayable ? [toHTTP({ cid }), glyph] : [icon, glyph]
   }
 
-  /** What the last crumb holds, if it’s there to hold anything. */
-  const hereAt = async (path: Array<string>) => {
-    if(!published) return listing({ path })
-    const result = await readPublished({ ...published, path })
+  /** What `path` holds in a published tree, if it’s there to hold anything. */
+  const publishedAt = async (reference: Reference, path: Array<string>) => {
+    const result = await readPublished({ ...reference, path })
     return 'missing' in result || 'entries' in result || 'refused' in result ? null : result
   }
+  /**
+   * What the last crumb holds, if it’s there to hold anything. A listing
+   * is handed back as the query it is, not from an `async` function, so
+   * awaiting it is followed as it refreshes.
+   */
+  const hereAt = (path: Array<string>) => (
+    published ? publishedAt(published, path) : listing({ path })
+  )
   const inert = () => {}
+
+  /** Whose tree is shown, when it’s an author’s by the address’s query, not the user’s own. */
+  const foreign = $derived(published?.author ?? null)
+  const whose = $derived(
+    foreign && `${foreign}${published?.device ? ` on ${published.device}` : ''}`
+  )
+
+  /**
+   * The picture at the root of the user’s own tree, if its best Content
+   * is one. Read as it stands, not awaited, so the crumbs never wait on it.
+   */
+  const ownPicture = $derived.by(() => {
+    if(!address) return null
+    const [best] = listing({ path: [] }).current?.contents ?? []
+    return best && /^image\//.test(best.type) ? toHTTP({ cid: best.cid }) : null
+  })
+  /** Where the picture at the root of what `foreign` published is served, as a users list asks for it. */
+  const foreignPicture = $derived(foreign && resolve('/api/picture/[...path]', {
+    path: `${USERS}/${encodeURIComponent(`?${new URLSearchParams({
+      author: foreign, ...(published?.device ? { device: published.device } : {}),
+    })}`)}`,
+  }))
+  /** A root with no picture to show shows the tree it’s the root of. */
+  const rootInstead = (evt: Event) => {
+    const img = evt.currentTarget as HTMLImageElement
+    img.classList.remove('picture')
+    if(img.getAttribute('src') !== root) img.src = root
+  }
 
   const theContents = (count: number, name: string) => (
     `${count === 1 ? 'the Content' : `the ${count} Contents`} of “${name}”`
@@ -48,6 +84,17 @@
 <!-- eslint-disable svelte/no-navigation-without-resolve -- Crumbs’ hrefs are resolved, with the published reference’s query after them. -->
 
 <ol>
+  {#if foreign}
+    <!--
+      The user’s own root, the way back out of another’s tree: a plain
+      link, as it leaves the published reference behind.
+    -->
+    <li class="own">
+      <a href={resolve('')} title={address ? `Your root: ${address}` : 'Your root'}>
+        <img src={ownPicture ?? root} class:picture={ownPicture} alt="🪾" onerror={rootInstead}/>
+      </a>
+    </li>
+  {/if}
   {#each { length: path.length + 1 }, idx}
     {@const toHere = path.slice(0, idx)}
     {@const whole = `${toHere.join('/')}${idx > 0 ? '/' : ''}`}
@@ -68,7 +115,7 @@
       }}>⇨</button>
       <a
         href={`${resolve(whole)}${queryOf(SPOTS, published ?? undefined)}`}
-        title={idx === 0 ? (published?.author ?? address ?? '𝙍𝙤𝙤𝙩') : decoded}
+        title={idx === 0 ? (whose ?? address ?? '𝙍𝙤𝙤𝙩') : decoded}
         onclick={navigateOnClick(
           {
             target: toHere,
@@ -80,10 +127,17 @@
         )}
       >
         {#if idx === 0}
+          {@const picture = foreign ? foreignPicture : ownPicture}
           <img
-            src={root}
+            src={picture ?? root}
+            class:picture
             alt="🪾"
+            onerror={rootInstead}
           />
+          {#if foreign}
+            <!-- Whose root it is, so it’s told from the user’s own. -->
+            <span class="author">{shortened(getAddress(foreign.toLowerCase()))}</span>
+          {/if}
         {:else}
           <span
             draggable={published ? undefined : 'true'}
@@ -139,6 +193,23 @@
       display: inline-block;
       width: auto;
       height: 1.5em;
+    }
+
+    img.picture {
+      width: 1.5em;
+      object-fit: cover;
+      border-radius: 50%;
+    }
+
+    li.own {
+      border-inline-end: 1px dashed currentColor;
+      padding-inline-end: 0.75em;
+    }
+
+    a:has(.author) {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25ch;
     }
 
     li.contents {

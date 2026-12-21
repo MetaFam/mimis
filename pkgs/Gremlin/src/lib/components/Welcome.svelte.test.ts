@@ -4,6 +4,7 @@ import { flushSync } from 'svelte'
 import Welcome from './Welcome.svelte'
 import WelcomeBound from './WelcomeBound.stub.svelte'
 import { wallet } from './SIWE.stub.svelte'
+import { NO_WALLET } from '#lib/signin.js'
 
 vi.mock('#lib/components/SIWE.svelte', () => import('./SIWE.stub.svelte'))
 
@@ -84,6 +85,28 @@ describe('Welcome after a sign-in that doesn’t finish (US4)', () => {
     flushSync()
     expect(note()).toBe('Waiting for your wallet…')
     expect(wallet.opened).toBe(2)
+  })
+
+  it('links “a wallet” to where to find one when there’s none', async () => {
+    await render(Welcome)
+    button().click()
+    wallet.fail(NO_WALLET)
+    flushSync()
+    const status = document.querySelector('[role="status"]')!
+    expect(status.textContent).toBe(NO_WALLET)
+    const link = status.querySelector('a')!
+    expect(link.textContent).toBe('a wallet')
+    expect(link.getAttribute('href')).toBe('https://ethereum.org/wallets/find-wallet/')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener')
+  })
+
+  it('shows any other note as plain text', async () => {
+    await render(Welcome)
+    button().click()
+    wallet.fail('Sign-in was cancelled.')
+    flushSync()
+    expect(document.querySelector('[role="status"] a')).toBeNull()
   })
 
   it('clears the note when the wallet dialog is closed', async () => {

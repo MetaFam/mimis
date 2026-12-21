@@ -5,12 +5,14 @@ import { page, userEvent } from 'vitest/browser'
 import * as dagCBOR from '@ipld/dag-cbor'
 import settings from '#lib/settings.svelte.js'
 import { cidFor, encodeUpdate, signedUpdate } from '#lib/updates.js'
+import { standIn as wallet } from '#lib/wallet/standIn.svelte.js'
+import { AccountChanged } from '#lib/wallet/wallet.svelte.js'
 import PublishDialog from './PublishDialog.svelte'
 
 const ME = '0xB0B0000000000000000000000000000000000001'
 
 const {
-  pending, stage, preparePublish, commitPublish, signTypedData, getConnection, mirror, kubo,
+  pending, stage, preparePublish, commitPublish, mirror, kubo,
 } = vi.hoisted(() => ({
   /** The publisher’s own Kubo. */
   kubo: { local: true, block: { put: vi.fn() } },
@@ -19,18 +21,18 @@ const {
   stage: vi.fn(),
   preparePublish: vi.fn(),
   commitPublish: vi.fn(),
-  signTypedData: vi.fn(),
-  getConnection: vi.fn(),
 }))
 
 vi.mock('#lib/remotes/pending.remote.js', () => ({ pending }))
 vi.mock('#lib/remotes/stage.remote.js', () => ({ stage }))
 vi.mock('#lib/remotes/preparePublish.remote.js', () => ({ preparePublish }))
 vi.mock('#lib/remotes/commitPublish.remote.js', () => ({ commitPublish }))
-vi.mock('@wagmi/core', () => ({ signTypedData, getConnection }))
 vi.mock('#lib/mirror.js', () => ({ mirror }))
 vi.mock('#lib/ipfs.js', async (actual) => ({ ...await actual(), getIPFS: () => kubo }))
-vi.mock('#lib/appkit.js', () => ({ getWagmiAdapter: () => ({ wagmiConfig: {} }) }))
+vi.mock('#lib/wallet/wallet.svelte.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  wallet: (await import('#lib/wallet/standIn.svelte.js')).standIn,
+}))
 
 const spot = (id: number, path: Array<string>, extra = {}) => ({
   id, uuid: `u${id}`, path, isNew: false, staged: false, added: 1, removed: 0, ...extra,
@@ -66,8 +68,8 @@ beforeEach(() => {
   stage.mockResolvedValue({ staged: 1 })
   preparePublish.mockResolvedValue(ready)
   commitPublish.mockResolvedValue({ cid: 'bafyupdate', sequence: 1 })
-  signTypedData.mockResolvedValue('0xsigned')
-  getConnection.mockReturnValue({ address: ME })
+  wallet.signTypedData.mockResolvedValue('0xsigned')
+  wallet.connection = { address: ME }
 })
 
 afterEach(() => {
@@ -130,7 +132,7 @@ describe('PublishDialog', () => {
     dialog.querySelector<HTMLButtonElement>(':scope > button.close')!.click()
     await vi.waitFor(() => expect(dialog.open).toBe(false))
     expect(preparePublish).not.toHaveBeenCalled()
-    expect(signTypedData).not.toHaveBeenCalled()
+    expect(wallet.signTypedData).not.toHaveBeenCalled()
   })
 
   it('lists every pending Spot in one list by path, staged ones ticked (020 US1-1)', async () => {
@@ -149,7 +151,7 @@ describe('PublishDialog', () => {
   })
 
   it('asks for a wallet when none is connected', async () => {
-    getConnection.mockReturnValue({ address: undefined })
+    wallet.connection = null
     await open()
     await vi.waitFor(() => expect(status()).toBe('Connect a wallet to publish.'))
     expect(button('Publish')).toBeUndefined()
@@ -171,18 +173,18 @@ describe('PublishDialog', () => {
     await vi.waitFor(() => expect(button('Publish').disabled).toBe(false))
     button('Publish').click()
     await vi.waitFor(() => expect(status()).toBe('Nothing is staged to publish.'))
-    expect(signTypedData).not.toHaveBeenCalled()
+    expect(wallet.signTypedData).not.toHaveBeenCalled()
   })
 
   it('shows what was included, then waits for the wallet', async () => {
-    signTypedData.mockImplementation(never)
+    wallet.signTypedData.mockImplementation(never)
     await open()
     await vi.waitFor(() => expect(button('Publish').disabled).toBe(false))
     button('Publish').click()
     await vi.waitFor(() => expect(status()).toContain('Waiting for your wallet…'))
     expect(status()).toContain('Also included so the staged Spots stay connected:')
     expect(status()).toContain('icon/')
-    expect(signTypedData).toHaveBeenCalledWith({}, {
+    expect(wallet.signTypedData).toHaveBeenCalledWith({
       ...typedData, message: { ...typedData.message, sequence: 1n },
     })
   })
@@ -196,7 +198,7 @@ describe('PublishDialog', () => {
   })
 
   it('says a declined signature changed nothing, & doesn’t commit', async () => {
-    signTypedData.mockRejectedValue(new Error('User rejected the request.'))
+    wallet.signTypedData.mockRejectedValue(new Error('User rejected the request.'))
     await open()
     await vi.waitFor(() => expect(button('Publish').disabled).toBe(false))
     button('Publish').click()
@@ -302,7 +304,7 @@ describe('PublishDialog, publishing part of the changes', () => {
         { path: ['b'], reason: 'move' },
       ],
     })
-    signTypedData.mockImplementation(never)
+    wallet.signTypedData.mockImplementation(never)
     await open()
     await vi.waitFor(() => expect(button('Publish').disabled).toBe(false))
     button('Publish').click()
@@ -349,17 +351,60 @@ describe('PublishDialog, checking the account (US4-3)', () => {
     const other = '0xA11CE00000000000000000000000000000000002'
     await open()
     await vi.waitFor(() => expect(button('Publish').disabled).toBe(false))
-    getConnection.mockReturnValue({ address: other })
+    wallet.connection = { address: other }
     button('Publish').click()
     await vi.waitFor(() => expect(status()).toBe(
       `Your wallet is connected as ${other}, but you’re signed in as ${ME}.`
     ))
     expect(preparePublish).not.toHaveBeenCalled()
-    expect(signTypedData).not.toHaveBeenCalled()
+    expect(wallet.signTypedData).not.toHaveBeenCalled()
+  })
+
+  it('refuses a signature made after the account switched, & stays usable (R5)', async () => {
+    const other = '0xA11CE00000000000000000000000000000000002'
+    wallet.signTypedData.mockRejectedValue(new AccountChanged(other))
+    await open()
+    await vi.waitFor(() => expect(button('Publish').disabled).toBe(false))
+    button('Publish').click()
+    await vi.waitFor(() => expect(status()).toBe(
+      `Your wallet is connected as ${other}, but you’re signed in as ${ME}.`
+    ))
+    expect(commitPublish).not.toHaveBeenCalled()
+    expect(button('Publish').disabled).toBe(false)
+  })
+
+  it('offers to connect a wallet when none is', async () => {
+    wallet.connection = null
+    await open()
+    await vi.waitFor(() => expect(status()).toBe('Connect a wallet to publish.'))
+    button('Connect').click()
+    expect(wallet.connect).toHaveBeenCalledOnce()
+  })
+
+  it('says why connecting a wallet failed', async () => {
+    wallet.connection = null
+    wallet.connect.mockRejectedValueOnce({ code: 4001, message: 'Permission denied, approve localhost:5173 in Frame to continue' })
+    await open()
+    await vi.waitFor(() => expect(status()).toBe('Connect a wallet to publish.'))
+    button('Connect').click()
+    await vi.waitFor(() => expect(status()).toBe('Connecting failed. Your wallet said: “Permission denied, approve localhost:5173 in Frame to continue”'))
+    wallet.connect.mockResolvedValueOnce(null)
+    button('Connect').click()
+    await vi.waitFor(() => expect(status()).toBe('Connect a wallet to publish.'))
+  })
+
+  it('lists the pending Spots once a wallet connects while it’s open (C1)', async () => {
+    wallet.connection = null
+    await open()
+    await vi.waitFor(() => expect(status()).toBe('Connect a wallet to publish.'))
+    expect(pending).not.toHaveBeenCalled()
+    wallet.connection = { address: ME }
+    await vi.waitFor(() => expect(button('Publish').disabled).toBe(false))
+    expect(rows()).toHaveLength(3)
   })
 
   it('accepts the same account however it’s cased', async () => {
-    getConnection.mockReturnValue({ address: ME.toLowerCase() })
+    wallet.connection = { address: ME.toLowerCase() }
     await open()
     await vi.waitFor(() => expect(button('Publish').disabled).toBe(false))
     button('Publish').click()
@@ -1325,7 +1370,7 @@ describe('PublishDialog, on the publisher’s own Kubo', () => {
     preparePublish.mockResolvedValue({
       ...ready, typedData: { ...typedData, message }, store: { blocks, createdAt },
     })
-    signTypedData.mockResolvedValue(SIGNATURE)
+    wallet.signTypedData.mockResolvedValue(SIGNATURE)
     kubo.block.put.mockImplementation(async (bytes: Uint8Array) => cidFor(bytes))
   })
 
@@ -1345,12 +1390,12 @@ describe('PublishDialog, on the publisher’s own Kubo', () => {
 
   it('stores the changes there before asking for a signature', async () => {
     await publish()
-    await vi.waitFor(() => expect(signTypedData).toHaveBeenCalled())
+    await vi.waitFor(() => expect(wallet.signTypedData).toHaveBeenCalled())
     const puts = kubo.block.put.mock.calls.slice(0, 2).map(([bytes]) => bytes)
     expect(puts).toEqual(blocks)
     expect(kubo.block.put.mock.calls[0][1]).toMatchObject({ format: 'dag-cbor', pin: false })
     expect(Math.max(...kubo.block.put.mock.invocationCallOrder.slice(0, 2)))
-    .toBeLessThan(signTypedData.mock.invocationCallOrder[0])
+    .toBeLessThan(wallet.signTypedData.mock.invocationCallOrder[0])
   })
 
   it('stores the signed Update there before committing it', async () => {
@@ -1382,7 +1427,7 @@ describe('PublishDialog, on the publisher’s own Kubo', () => {
     await vi.waitFor(() => expect(status()).toBe(
       `Storing the changes on your IPFS node at ${settings.ipfsAPI} failed: Failed to fetch`
     ))
-    expect(signTypedData).not.toHaveBeenCalled()
+    expect(wallet.signTypedData).not.toHaveBeenCalled()
     expect(commitPublish).not.toHaveBeenCalled()
     expect(button('Publish').disabled).toBe(false)
   })
@@ -1396,13 +1441,13 @@ describe('PublishDialog, on the publisher’s own Kubo', () => {
     await vi.waitFor(() => expect(status()).toBe(
       `Storing the changes on your IPFS node at ${settings.ipfsAPI} failed: Failed to fetch`
     ))
-    expect(signTypedData).toHaveBeenCalledOnce()
+    expect(wallet.signTypedData).toHaveBeenCalledOnce()
     expect(commitPublish).not.toHaveBeenCalled()
   })
 
   it('leaves that node alone when the site’s server stores the changes', async () => {
     preparePublish.mockResolvedValue(ready)
-    signTypedData.mockResolvedValue('0xsigned')
+    wallet.signTypedData.mockResolvedValue('0xsigned')
     await publish()
     await vi.waitFor(() => expect(receipt().open).toBe(true))
     expect(kubo.block.put).not.toHaveBeenCalled()

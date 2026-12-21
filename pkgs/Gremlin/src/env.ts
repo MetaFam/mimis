@@ -2,9 +2,9 @@ import { defineEnvVars } from '@sveltejs/kit/env'
 import * as v from 'valibot'
 
 export const variables = defineEnvVars({
-  PUBLIC_APPKIT_PROJECT_ID: {
-    schema: v.string(),
-    description: 'APPKit API Key',
+  PUBLIC_WALLETCONNECT_PROJECT_ID: {
+    schema: v.optional(v.string()),
+    description: 'WalletConnect project id; phone-wallet pairing is offered only when set',
     public: true,
     static: true,
   },

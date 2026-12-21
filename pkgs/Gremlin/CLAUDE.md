@@ -1,5 +1,5 @@
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan
-at specs/020-in-place-stage-toggle/plan.md
+at specs/021-viem-wallet-connect/plan.md
 <!-- SPECKIT END -->

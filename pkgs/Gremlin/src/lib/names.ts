@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit'
+import { getAddress } from 'viem'
 import { compareBytes } from '#lib/mst.js'
 
 /** The script that lists every known user (spec 017). */
@@ -23,10 +24,28 @@ export function validName(name: string) {
   return name.trim()
 }
 
-/** An address as wallets show it, `0x1234…abcd`; any other name as it is. */
-export const shortened = (name: string) => (
-  /^0x[0-9a-f]{40}$/i.test(name) ? `${name.slice(0, 6)}…${name.slice(-4)}` : name
-)
+const ADDRESS = /^0x[0-9a-f]{40}$/i
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const shortAddress = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`
+
+/**
+ * An address as wallets show it, `0x1234…abcd`; the site’s query for a
+ * user’s tree, as the users list names it, as their checksummed address
+ * over their device, `12345…-…789`, on a line of its own; any other name
+ * as it is.
+ */
+export const shortened = (name: string) => {
+  if(ADDRESS.test(name)) return shortAddress(name)
+  if(!name.startsWith('?')) return name
+  const params = new URLSearchParams(name)
+  const author = params.get('author')
+  const device = params.get('device')
+  if(author == null || !ADDRESS.test(author) || (device != null && !UUID.test(device))) return name
+  const lines = [shortAddress(getAddress(author.toLowerCase()))]
+  if(device != null) lines.push(`${device.slice(0, 5)}…-…${device.slice(-3)}`)
+  return lines.join('\n')
+}
 
 const utf8 = new TextEncoder()
 

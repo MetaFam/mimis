@@ -95,6 +95,10 @@ let root: Id
 const now = '2026-12-20T00:00:00.000Z'
 const cid = async (text: string) => (await cidFor(new TextEncoder().encode(text))).toString()
 
+/** The uuids of `address`’s Devices. */
+const devicesOf = async (address: string) => (
+  await current.source.V().has('User', 'address', address).out('USES').values('uuid').toList() as Array<string>
+)
 const signIn = async (as: string | null) => {
   const headers = new Headers()
   if(as) headers.set('authorization', `Bearer ${(await createSessionToken(as)).token}`)
@@ -142,10 +146,11 @@ describe('adding a users list', () => {
     const { children, script, layers } = await listing({ path: ['people', 'all', 'everyone'] })
     expect(layers).toHaveLength(1)
     expect(script).toBe('users')
+    const [device] = await devicesOf(other.toLowerCase())
     expect(children).toContainEqual({
-      name: getAddress(other), ids: [], parents: [], contents: [], container: true, childCount: 0, by: 'users',
+      name: `?author=${other.toLowerCase()}&device=${device}`, ids: [], parents: [], contents: [], container: true, childCount: 0, by: 'users',
     })
-    expect(children.map(({ name }) => name)).toContain(getAddress(address))
+    expect(children.map(({ name }) => name)).toContain(`?author=${address}&device=${(await devicesOf(address))[0]}`)
     const { children: [row] } = await listing({ path: ['people', 'all'] })
     expect(row).toMatchObject({ name: 'everyone', container: true, script: 'users' })
   })
@@ -211,7 +216,7 @@ describe('a users list, as a Spot', () => {
     expect(await rebuild({ head: CID.parse(head), blocks })).toEqual(await snapshot({ source, root }))
     await signIn(null)
     const shown = await published({ author: address, path: ['users'] }) as { children: Array<{ name: string }> }
-    expect(shown.children.map(({ name }) => name)).toContain(getAddress(address))
+    expect(shown.children.map(({ name }) => name)).toContain(`?author=${address}&device=${(await devicesOf(address))[0]}`)
   })
 
   it('stays a users list once it’s published again', async () => {

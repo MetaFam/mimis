@@ -1,13 +1,16 @@
+<script module lang="ts">
+  /** Shared by every instance, so presses in Welcome & the menu make one attempt. */
+  let opening: Promise<void> | null = null
+  /** Failures on loading, which every instance sees, to tell the visitor of once. */
+  const told = new WeakSet<object>()
+</script>
+
 <script lang="ts">
-  import { createSiweMessage } from 'viem/siwe'
-  import { getConnection, signMessage } from '@wagmi/core'
   import { onMount } from 'svelte'
-  import type { AppKit } from '@reown/appkit'
-  import { browser } from '$app/env'
-  import { logout } from '#lib/remotes/logout.remote.js'
-  import { whoami } from '#lib/remotes/whoami.remote.js'
-  import settings from '#lib/settings.svelte.js'
   import { noteFor } from '#lib/signin.js'
+  import { ensNameOf, partsOfName } from '#lib/ens.js'
+  import { session } from '#lib/wallet/session.svelte.js'
+  import { wallet } from '#lib/wallet/wallet.svelte.js'
 
   let {
     walletConnected = $bindable(false),
@@ -18,150 +21,151 @@
   }: {
     walletConnected?: boolean
     me?: string | null
-    /** Whether to render its own wallet button. */
+    /** Whether to render its own wallet controls. */
     button?: boolean
     onerror?: (message: string) => void
     onclose?: () => void
   } = $props()
-  let wagmiConfig: ReturnType<
-    typeof import('#lib/appkit.js').getWagmiAdapter
-  >['wagmiConfig'] | null = null
-  let appKit: AppKit | null = null
-  let ready: Promise<void> | null = null
-  // No signature is asked for until the visitor asks to sign in, even
-  // with a wallet that’s already connected.
-  let requested = false
-  let signingIn = false
 
-  onMount(() => {
-    ready = connect().catch((err) => {
-      console.error({ 'AppKit Connection Error': err })
+  const account = $derived(session.me ?? wallet.connection?.address ?? null)
+  const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`
+
+  /** The last ENS name looked up, & the address it’s for. */
+  let ens = $state<{ address: string, name: string | null } | null>(null)
+  $effect(() => {
+    const address = account
+    if(!address) return
+    let current = true
+    void ensNameOf(address).then((name) => {
+      if(current) ens = { address, name }
     })
+    return () => {
+      current = false
+    }
+  })
+  /** The account’s ENS name, once it’s known to have one. */
+  const name = $derived(ens?.address === account ? ens.name : null)
+
+  // One way only: `me` is what the server vouched for, never what a parent sets.
+  $effect(() => {
+    me = session.me
+  })
+  $effect(() => {
+    walletConnected = !!wallet.connection
   })
 
-  async function connect() {
-    const { getAppKit, getWagmiAdapter } = await import('#lib/appkit.js')
-    appKit = getAppKit()
-    ;({ wagmiConfig } = getWagmiAdapter())
+  const tell = (failed: string) => (
+    (err: unknown) => {
+      console.error({ [failed]: err })
+      if(typeof err === 'object' && err) {
+        if(told.has(err)) return
+        told.add(err)
+      }
+      onerror(noteFor(err, failed))
+    }
+  )
 
-    walletConnected = !!appKit.getIsConnectedState()
-    appKit.subscribeEvents(async ({ data }) => {
-      walletConnected = !!appKit?.getIsConnectedState()
-      if(!walletConnected) {
-        if(me) { // was previously authenticated
-          await logout()
-        }
-        me = null
-        if(requested && data.event === 'MODAL_CLOSE') {
-          requested = false
+  onMount(() => {
+    session.resume().catch(tell('Checking your session failed'))
+    wallet.restore().catch(tell('Reconnecting your wallet failed'))
+  })
+
+  /** Signs in, asking for a wallet first if none is connected. */
+  export function open() {
+    opening ??= (async () => {
+      try {
+        if(!wallet.connection && !await wallet.connect()) {
           onclose()
+          return
         }
-        return
+        await session.resume()
+        if(!session.me) await session.signIn()
+      } catch(err) {
+        console.error({ 'Sign-In Error': err })
+        onerror(noteFor(err))
       }
-      if(!me) await restore()
-      if(requested && !me && !signingIn) await signIn()
+    })().finally(() => {
+      opening = null
     })
+    return opening
   }
 
-  /** Takes up an existing session for the connected address. */
-  async function restore() {
-    if(!wagmiConfig) throw new Error('WAGMI Config Not Available')
-    const { address: localAddr = null, isConnected } = (
-      getConnection(wagmiConfig)
-    )
-    if(isConnected) {
-      const remoteAddr = await whoami()
-      if(remoteAddr?.toLowerCase() === localAddr?.toLowerCase()) {
-        me = localAddr ?? null
-      } else {
-        me = null
-      }
-      console.debug({ me, remoteAddr, localAddr })
-    }
-  }
-
-  /** Signs in, opening the wallet first if it isn’t connected. */
-  export async function open() {
-    requested = true
-    await ready
-    if(appKit?.getIsConnectedState()) {
-      if(!me) await restore()
-      if(!me && !signingIn) await signIn()
-    } else {
-      await appKit?.open()
-    }
-  }
-
-  async function signIn() {
-    signingIn = true
+  async function disconnect() {
     try {
-      const address = await siweSignIn()
-      if(address) {
-        me = address
-        requested = false
-      }
+      if(wallet.connection) await wallet.disconnect()
+      await session.signOut()
     } catch(err) {
-      console.error({ 'SIWE Sign-In Error': err })
-      requested = false
-      onerror(noteFor(err))
-    } finally {
-      signingIn = false
+      console.error({ 'Disconnect Error': err })
+      onerror(noteFor(err, 'Disconnecting failed'))
     }
-  }
-
-  async function siweSignIn() {
-    if(!wagmiConfig) throw new Error('WAGMI config not available.')
-    const account = getConnection(wagmiConfig)
-    if(settings.debugging) {
-      console.debug({ 'SIWE Attempt': {
-        address: account.address,
-        status: account.status,
-      } })
-    }
-    if(!account.address) return
-
-    const nonceRes = await fetch('/api/auth/nonce', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ address: account.address }),
-    })
-    const { nonce } = await nonceRes.json() as { nonce: string }
-
-    const message = createSiweMessage({
-      domain: window.location.host,
-      address: account.address,
-      statement: 'Sign in to Mïmis.',
-      uri: window.location.origin,
-      version: '1',
-      chainId: account.chainId ?? 1,
-      nonce,
-    })
-
-    const signature = await signMessage(wagmiConfig, { message })
-
-    const verifyRes = await fetch('/api/auth/verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, signature }),
-    })
-    if(!verifyRes.ok) {
-      const msg = (
-        verifyRes.statusText
-        || 'Unknown error during SIWE verification.'
-      )
-      throw new Error(`Sign-in failed: “${msg}”`)
-    }
-    return account.address
   }
 </script>
 
 {#if button}
-  {#if browser && walletConnected}
-    <appkit-button network="eip155"></appkit-button>
-    {#if !me}
+  <div class="wallet">
+    {#if account}
+      <!-- A name has at least the room the address it stands for would. -->
+      <span
+        class="account"
+        title={name ? `${name} (${account})` : account}
+        data-room={name ? short(account) : undefined}
+      >
+        {#if name}
+          <!-- Only the label is cut short, so the name keeps its `.eth`. -->
+          {@const { label, rest } = partsOfName(name)}
+          <span class="name"><span class="label">{label}</span>{rest}</span>
+        {:else}
+          {short(account)}
+        {/if}
+      </span>
+    {/if}
+    {#if !wallet.connection}
+      <button onclick={open}>Connect Wallet</button>
+    {:else if !session.me}
       <button onclick={open}>Sign In</button>
     {/if}
-  {:else}
-    <button onclick={open}>Connect Wallet</button>
-  {/if}
+    {#if account}
+      <button onclick={disconnect}>Disconnect</button>
+    {/if}
+  </div>
 {/if}
+
+<style>
+  .wallet {
+    display: flex;
+    flex-grow: 1;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5em;
+  }
+
+  .account {
+    display: grid;
+    flex-grow: 1;
+    justify-items: end;
+    white-space: nowrap;
+
+    &[data-room]::before {
+      content: attr(data-room);
+      visibility: hidden;
+      height: 0;
+    }
+
+    &::before, & > * {
+      grid-area: 1 / 1;
+    }
+  }
+
+  .name {
+    display: flex;
+    justify-content: end;
+    width: 100%;
+    /* The name takes the room it’s given, & asks for none. */
+    contain: inline-size;
+  }
+
+  .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>

@@ -566,7 +566,8 @@ describe('a published link (US2)', () => {
     await at(`/docs/?author=${AUTHOR}&device=${DEVICE}`)
     await vi.waitFor(() => expect(published).toHaveBeenCalledWith({ author: AUTHOR, device: DEVICE, path: ['docs'] }))
     await vi.waitFor(() => expect(document.body.textContent).toMatch(/readme/))
-    expect(listing).not.toHaveBeenCalled()
+    // Of the user’s own tree, it reads only the root, for its crumb’s picture.
+    expect(listing.mock.calls).toEqual([[{ path: [] }]])
     expect(action('Record Update')).toBeUndefined()
   })
 

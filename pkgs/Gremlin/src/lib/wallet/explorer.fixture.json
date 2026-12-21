@@ -1,0 +1,56 @@
+{
+  "listings": {
+    "4622a2b2d6af1c9844944291e5e7351a6aa24cd7b23099efac1b2fd875da31a0": {
+      "id": "4622a2b2d6af1c9844944291e5e7351a6aa24cd7b23099efac1b2fd875da31a0",
+      "name": "Trust Wallet",
+      "slug": "trust-wallet",
+      "image_id": "b203e2b3-48a3-457b-f7b5-39880a4d3500",
+      "mobile": {
+        "native": "trust://",
+        "universal": "https://link.trustwallet.com"
+      }
+    },
+    "c57ca95b47569778a828d19178114f4db188b89b763c899ba0be274e97267d96": {
+      "id": "c57ca95b47569778a828d19178114f4db188b89b763c899ba0be274e97267d96",
+      "name": "MetaMask",
+      "slug": "metamask",
+      "image_id": "eebe4a7f-7166-402f-92e0-1f64ca2aa800",
+      "mobile": {
+        "native": "metamask://",
+        "universal": "https://metamask.app.link"
+      }
+    },
+    "20459438007b75f4f4acb98bf29aa3b800550309646d375da5fd4aac6c2a2c66": {
+      "id": "20459438007b75f4f4acb98bf29aa3b800550309646d375da5fd4aac6c2a2c66",
+      "name": "TokenPocket",
+      "slug": "tokenpocket",
+      "image_id": "cfe00608-cb9e-45e3-0d08-5ffc7f5ad200",
+      "mobile": {
+        "native": "tpoutside://",
+        "universal": ""
+      }
+    },
+    "5864e2ced7c293ed18ac35e0db085c09ed567d67346ccb6f58a0327a75137489": {
+      "id": "5864e2ced7c293ed18ac35e0db085c09ed567d67346ccb6f58a0327a75137489",
+      "name": "Fireblocks",
+      "slug": "fireblocks",
+      "image_id": "7e1514ba-932d-415d-1bdb-bccb6c2cbc00",
+      "mobile": {
+        "native": "fireblocks-wc://",
+        "universal": null
+      }
+    },
+    "6b0182d679b72eb2733dec38d9dee70551cc16a6ce5e7a7f4155ffb6f493c521": {
+      "id": "6b0182d679b72eb2733dec38d9dee70551cc16a6ce5e7a7f4155ffb6f493c521",
+      "name": "Trezor Suite",
+      "slug": "trezor-suite",
+      "image_id": "3816cd81-6f38-4fa1-7900-f451a1727300",
+      "mobile": {
+        "native": "",
+        "universal": "https://connect.trezor.io/9/deeplink/"
+      }
+    }
+  },
+  "count": 5,
+  "total": 501
+}

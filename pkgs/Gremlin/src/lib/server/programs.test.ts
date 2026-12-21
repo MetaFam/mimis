@@ -53,6 +53,12 @@ describe('run (017 R2, R4)', () => {
     expect(received).toEqual([])
   })
 
+  it('keeps a walk’s device, lowercased', async () => {
+    const device = uuidV7()
+    answer = () => ({ walk: { owner, device: device.toUpperCase(), path: [] } })
+    expect(await at([])).toEqual({ walk: { owner: owner.toLowerCase(), device, path: [] } })
+  })
+
   it('gives a list as entries', async () => {
     answer = () => ({ list: [{ name: 'x' }] })
     expect(await at([])).toEqual({ entries: [{ name: 'x' }] })
@@ -63,6 +69,7 @@ describe('run (017 R2, R4)', () => {
     ['neither key', {}],
     ['an extra key', { list: [], more: true }],
     ['a walk owner that isn’t an address', { walk: { owner: '0x1234', path: [] } }],
+    ['a walk device that isn’t a uuid', { walk: { owner: `0x${'0'.repeat(40)}`, device: '1234', path: [] } }],
     ['a list entry with no name', { list: [{}] }],
   ])('fails with %s, naming where it runs', async (_, given) => {
     answer = () => given

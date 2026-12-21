@@ -8,6 +8,7 @@ import { ranking } from '#lib/remotes/ranking.remote.js'
 import { addFiles } from '#lib/ipfs.js'
 import type { View } from '#lib/views.js'
 import { versions } from '#lib/remotes/versions.remote.js'
+import { Refreshable } from '#lib/fixtures/refreshable.svelte.js'
 import People from '#assets/users.svg?url'
 import Folder from '#assets/folder.svg?url'
 
@@ -50,6 +51,17 @@ const {
   }
 })
 
+const { goto } = vi.hoisted(() => ({ goto: vi.fn() }))
+// Every export stands in, since the real module, imported from its own
+// mock, comes back around to the mock & never settles.
+vi.mock('$app/navigation', () => ({
+  goto,
+  ...Object.fromEntries([
+    'afterNavigate', 'beforeNavigate', 'disableScrollHandling', 'invalidate', 'invalidateAll', 'refreshAll',
+    'onNavigate', 'preloadCode', 'preloadData', 'pushState', 'replaceState',
+  ].map((name) => [name, vi.fn()])),
+  snapshot: {},
+}))
 vi.mock('#lib/remotes/listing.remote.js', () => ({ listing }))
 vi.mock('#lib/remotes/published.remote.js', () => ({ published, publishedVersions }))
 vi.mock('#lib/remotes/searchSpots.remote.js', () => ({ searchSpots }))
@@ -1219,6 +1231,22 @@ describe('Contents & one Content (US2)', () => {
     await vi.waitFor(() => expect(screen()).toBe(expected))
     expect(await drops[0].placement?.()).toBe('alternative')
   })
+
+  it('redraws the Contents when its listing & ranking refresh together, as a move does', async () => {
+    let held = three
+    const listed = new Refreshable<Listing>(() => ({ layers: [2], own: 2, contents: held, children: [] }))
+    const ranked = new Refreshable(() => held.map((content) => ({ ...content, own: true })))
+    listing.mockImplementation(() => listed as never)
+    vi.mocked(ranking).mockImplementation((() => ranked) as never)
+    await render(FileBrowser, { props: { path: ['a', 'hat'], view: { screen: 'contents' } } })
+    const cids = () => rows().map((row) => row.querySelector('img')?.getAttribute('src') ?? '')
+    await vi.waitFor(() => expect(cids()).toHaveLength(3))
+    held = [three[2], three[0], three[1], file('c4')]
+    await Promise.all([listed.refresh(), ranked.refresh()])
+    await vi.waitFor(() => (
+      expect(cids().map((src) => src.match(/bafy(c\d)/)?.[1])).toEqual(['c3', 'c1', 'c2', 'c4'])
+    ))
+  })
 })
 
 describe('versions (US4)', () => {
@@ -1810,6 +1838,64 @@ describe('a users list', () => {
     } finally {
       document.removeEventListener('error', held, true)
     }
+  })
+})
+
+describe('a users list’s devices', () => {
+  const ADDRESS = `0xabc${'1'.repeat(37)}`
+  const DEVICE = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
+  const held = (evt: Event) => evt.stopImmediatePropagation()
+  /** The row of the one entry, `name`, a users list at /people/all lists. */
+  const rowOf = async (name: string, layout: 'icons' | 'table') => {
+    settings.detailsView = layout
+    const person = { name, ids: [], parents: [], contents: [], container: true, childCount: 0, by: 'users' }
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({ layers: [1], own: 1, contents: [], children: [person], script: 'users' }), { refresh },
+    ))
+    await render(FileBrowser, { props: { path: ['people', 'all'], me: '0xme' } })
+    return vi.waitFor(() => {
+      const row = document.querySelector<HTMLElement>('nav.details ul[data-screen="A"] > li, nav.details tbody tr')
+      expect(row).not.toBeNull()
+      return row!
+    })
+  }
+  const linkOf = (row: HTMLElement) => row.querySelector<HTMLAnchorElement>('li > a, td:not(.icon) > a')!
+  const addressOf = ({ href }: HTMLAnchorElement) => `${new URL(href).pathname}${new URL(href).search}`
+
+  beforeEach(() => {
+    goto.mockClear()
+    document.addEventListener('error', held, true)
+  })
+
+  afterEach(() => {
+    document.removeEventListener('error', held, true)
+  })
+
+  it.each<'icons' | 'table'>(['icons', 'table'])('titles each by its query, shows its address over its device, & links it to the root of that device’s tree, in the %s layout', async (layout) => {
+    const name = `?author=${ADDRESS}&device=${DEVICE}`
+    const row = await rowOf(name, layout)
+    const link = linkOf(row)
+    expect(link.title).toBe(name)
+    const shown = row.querySelector<HTMLElement>('.resource') ?? link
+    expect(shown.textContent!.trim()).toBe('0xabC1…1111\n0190a…-…a5b')
+    expect(shown.innerText.split('\n')).toEqual(['0xabC1…1111', '0190a…-…a5b'])
+    expect(addressOf(link)).toBe(`/${name}`)
+    expect(new URL(row.querySelector('img')!.src).pathname).toBe(`/api/picture/users/${encodeURIComponent(name)}`)
+    link.click()
+    expect(goto).toHaveBeenCalledWith(`/${name}`)
+  })
+
+  it('links a user named by their address alone to the root of every device’s tree', async () => {
+    const name = `?author=${ADDRESS}`
+    const link = linkOf(await rowOf(name, 'icons'))
+    expect(addressOf(link)).toBe(`/${name}`)
+  })
+
+  it('opens an entry whose query names no author by its path, as any other', async () => {
+    const name = `?device=${DEVICE}`
+    const link = linkOf(await rowOf(name, 'icons'))
+    expect(new URL(link.href).pathname).toBe(`/people/all/${encodeURIComponent(name)}/`)
+    expect(goto).not.toHaveBeenCalled()
   })
 })
 

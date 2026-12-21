@@ -20,6 +20,9 @@ export default defineConfig({
 			experimental: { remoteFunctions: true }
 		}),
 	],
+	// Imported only lazily, by `#lib/ens.ts`, so found too late otherwise:
+	// found mid-run, it reloads the page under a test.
+	optimizeDeps: { include: ['viem/chains'] },
 	test: {
 		expect: { requireAssertions: true },
 		projects: [

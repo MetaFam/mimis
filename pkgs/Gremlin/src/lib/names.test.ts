@@ -62,4 +62,24 @@ describe('shortened', () => {
   ])('leaves %s as it is', (_, name) => {
     expect(shortened(name)).toBe(name)
   })
+
+  describe('of a users list’s name', () => {
+    const device = '12345678-9abc-def0-1234-56789abcd789'
+
+    it('puts the checksummed address over the device, each around an ellipsis', () => {
+      expect(shortened(`?author=${address.toLowerCase()}&device=${device}`)).toBe('0x5aAe…eAed\n12345…-…789')
+    })
+
+    it('is only the address without a device', () => {
+      expect(shortened(`?author=${address.toLowerCase()}`)).toBe('0x5aAe…eAed')
+    })
+
+    it.each([
+      ['no author', `?device=${device}`],
+      ['an author who isn’t an address', `?author=notes&device=${device}`],
+      ['a device that isn’t a UUID', `?author=${address}&device=phone`],
+    ])('leaves one with %s as it is', (_, name) => {
+      expect(shortened(name)).toBe(name)
+    })
+  })
 })

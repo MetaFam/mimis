@@ -1,6 +1,5 @@
 engineStrict: true
 allowBuilds:
-  '@reown/appkit': true
   bufferutil: true
   esbuild: true
   protobufjs: true
