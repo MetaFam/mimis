@@ -4,6 +4,7 @@ import JavaScript from '#assets/javascript.svg?url'
 import HTML from '#assets/html.svg?url'
 import JSON from '#assets/json.svg?url'
 import CSS from '#assets/css.svg?url'
+import Markdown from '#assets/markdown.svg?url'
 import Unknown from '#assets/unknown.svg?url'
 
 export type KnownTypes = keyof typeof icons
@@ -25,6 +26,9 @@ export const icons = {
     { icon: JSON, glyph: '✣', displayable: true }
   ),
   'text/css': { icon: CSS, glyph: '🖌️', displayable: true },
+  '(text|application)/(x-)?markdown': (
+    { icon: Markdown, glyph: '📝', displayable: true }
+  )
 } as const
 
 export function iconFor(type?: KnownTypes): {
