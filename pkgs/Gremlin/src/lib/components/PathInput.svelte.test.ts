@@ -38,10 +38,11 @@ afterEach(() => {
 })
 
 describe('typing a path', () => {
-  it('starts focused on the end of the text, suggesting & reading nothing', async () => {
-    const input = await typing('/docs/notes/')
-    expect(input.value).toBe('/docs/notes/')
-    expect([input.selectionStart, input.selectionEnd]).toEqual([12, 12])
+  it('starts focused on the end of the text, suggesting & reading nothing without a “/” there', async () => {
+    const input = await typing('/docs/notes')
+    expect(input.value).toBe('/docs/notes')
+    expect([input.selectionStart, input.selectionEnd]).toEqual([11, 11])
+    await settled()
     expect(list()).toBeNull()
     expect(listing).not.toHaveBeenCalled()
     expect(published).not.toHaveBeenCalled()
@@ -159,6 +160,25 @@ const marked = () => {
 describe('suggesting', () => {
   beforeEach(() => {
     listTree()
+  })
+
+  it.each([
+    ['/docs/', ['notes', 'Novels', 'nothing', 'readme']],
+    ['/', ['docs', 'users']],
+  ])('lists all of a folder’s entries on starting at %j, highlighting none', async (text, names) => {
+    const input = await typing(text)
+    await suggests(names)
+    expect(highlighted()).toBeNull()
+    expect(input.value).toBe(text)
+    expect(input.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('still goes nowhere on Enter, with the list it started with showing (SC-005)', async () => {
+    await typing('/docs/')
+    await suggests(['notes', 'Novels', 'nothing', 'readme'])
+    await userEvent.keyboard('{Enter}')
+    expect(close).toHaveBeenCalled()
+    expect(go).not.toHaveBeenCalled()
   })
 
   it('lists the entries that start with what’s typed, in the listing’s order', async () => {
@@ -350,12 +370,15 @@ describe('choosing', () => {
   })
 
   it('lists on Down before anything is typed', async () => {
-    await typing('/docs/', '{ArrowDown}')
-    await suggests(['notes', 'Novels', 'nothing', 'readme'])
+    await typing('/docs')
+    await settled()
+    expect(list()).toBeNull()
+    await userEvent.keyboard('{ArrowDown}')
+    await suggests(['docs'])
   })
 
   it('lets Tab move on when there’s no list', async () => {
-    const input = await typing('/docs/')
+    const input = await typing('/docs')
     document.body.appendChild(document.createElement('button'))
     await userEvent.tab()
     expect(document.activeElement).not.toBe(input)
@@ -536,8 +559,9 @@ describe('fitting the suggestions', () => {
   })
 
   it('marks a hidden start with no list, too', async () => {
-    await typing(LONG)
+    await typing(LONG.slice(0, -1))
     await vi.waitFor(() => expect(elided()).not.toBeNull())
+    expect(list()).toBeNull()
   })
 
   it('never covers the text with the “…”', async () => {

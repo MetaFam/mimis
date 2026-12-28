@@ -15,7 +15,7 @@
 }
 ```
 
-It focuses itself when mounted, with the cursor at the end of `text`.
+It focuses itself when mounted, with the cursor at the end of `text`. If `text` ends in `/`, it asks for that folder's suggestions at once.
 
 ## In `Breadcrumbs`
 

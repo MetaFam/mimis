@@ -92,7 +92,7 @@ A user types a path long enough that the cursor nears the right edge of the scre
 - **FR-003**: Crumbs and their controls MUST keep their present click, drag and drop behavior.
 - **FR-004**: Enter MUST take the pane to the typed path, within the tree being shown, and bring back the crumbs. If the text is as it was when the input opened, the pane MUST stay as it is, including whether it shows a Spot's Contents.
 - **FR-005**: Escape MUST close the suggestions if they are showing, and otherwise MUST bring back the crumbs without moving the pane. Focus moving elsewhere on the page MUST also bring back the crumbs without moving the pane.
-- **FR-006**: As the user types, the system MUST suggest the entries of the folder named before the cursor's last `/` whose names begin with the text between that `/` and the cursor, ignoring case, in the order the file browser lists them. Text ending in `/` MUST suggest all of that folder's entries.
+- **FR-006**: As the user types, the system MUST suggest the entries of the folder named before the cursor's last `/` whose names begin with the text between that `/` and the cursor, ignoring case, in the order the file browser lists them. Text ending in `/` MUST suggest all of that folder's entries, including when the input opens with it.
 - **FR-007**: The suggestions MUST appear directly below the text cursor, and MUST follow it as it moves.
 - **FR-008**: Down and Up MUST move a visible highlight through the suggestions, wrapping at the ends and keeping it in view, without changing the text. With none showing, Down MUST show those for the text as it stands.
 - **FR-009**: While suggestions show, Tab MUST complete the highlighted one, or the first if none is, and keep focus in the input. Clicking a suggestion MUST do the same for it.
@@ -123,7 +123,7 @@ A user types a path long enough that the cursor nears the right edge of the scre
 ## Assumptions
 
 - **"Moved right" means the view of the text moves right.** The list can only be brought back on screen by moving the cursor left, so the letters slide left and the start of the path is what's hidden behind the ellipsis. Moving the letters themselves to the right would push the list further off.
-- **Suggestions appear on typing, not on opening.** Clicking the bar shows the path alone, as Dolphin does, and the list appears with the first change to the text or press of Down.
+- **Suggestions appear on opening only at a folder.** If the input starts with text ending in `/`, that folder's entries are suggested right away, with none highlighted. Otherwise it shows the path alone, and the list appears with the first change to the text or press of Down.
 - **Names match from their beginning, ignoring case.** Finding a name by its middle is what the existing search is for.
 - **Files are suggested as well as folders**, since the site can show a file at its own path.
 - **Dolphin is a model for the behavior, not the look.** Its confirm button, history drop-down, and stored choice to always show the input aren't included.

@@ -13,8 +13,8 @@ pnpm run lint && pnpm run check && pnpm test
 
 Run `pnpm dev`, sign in, and open a folder a few levels down that has both folders and files beside it.
 
-1. **Open and leave**: click the empty part of the bar. It becomes an input holding the whole path, with the cursor at its end and no list.
-   - Escape brings the crumbs back. So does clicking in the files.
+1. **Open and leave**: click the empty part of the bar. It becomes an input holding the whole path, with the cursor at its end. In a folder the path ends in `/`, and the folder's entries are listed with none highlighted; showing a file or a Spot's Contents, there's no list.
+   - Escape hides the list, if there is one, and then brings the crumbs back. So does clicking in the files, at once.
    - Open it, switch to another window and back: it's still open.
    - Click a crumb, its ⇨, and a Content badge: each does what it did before.
 2. **Go somewhere**: change the path and press Enter. The pane and the address follow. Try a path that doesn't exist, and an empty one, which goes to the root.

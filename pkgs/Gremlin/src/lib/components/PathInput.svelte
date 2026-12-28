@@ -30,8 +30,8 @@
   let windowWidth = $state(0)
   let text = $state(untrack(() => initial))
   let caret = $state(untrack(() => initial.length))
-  /** Whether suggestions are wanted. */
-  let open = $state(false)
+  /** Whether suggestions are wanted: from the start, if it starts at a folder’s “/”. */
+  let open = $state(untrack(() => initial.endsWith('/')))
   let found = $state.raw<{ folder: string, entries: Array<Suggestion> }>()
   /** Where the cursor is, from the bar’s start. */
   let x = $state(0)

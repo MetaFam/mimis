@@ -24,7 +24,7 @@ Held by `PathInput`, and dropped with it.
 | --- | --- | --- |
 | `text` | `string` | what the input holds; starts as the crumbs' path |
 | `caret` | `number` | `selectionStart` |
-| `open` | `boolean` | suggestions are wanted: set by typing, completing or Down, cleared by Escape |
+| `open` | `boolean` | suggestions are wanted: set from the start if the text ends in `/`, & by typing, completing or Down, cleared by Escape |
 | `found` | `{ folder: string, entries: Array<Suggestion> }` | the last folder read, and which one it was (R6) |
 | `active` | `number \| null` | the highlighted suggestion; back to `null` whenever the folder or the typed part changes, or the folder is read again, since it may then hold less |
 
