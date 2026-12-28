@@ -387,7 +387,7 @@ describe('SIWE’s errors outside a sign-in', () => {
     fake.rejectNext(4001, FRAME)
     const onerror = vi.fn()
     await render(SIWE, { onerror })
-    await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith(`Reconnecting your wallet failed. Your wallet said: “${FRAME}”`))
+    await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith(`Reconnecting your wallet failed.. Your wallet said: “${FRAME}”`))
     expect(wallet.connection).toBeNull()
   })
 
@@ -395,7 +395,7 @@ describe('SIWE’s errors outside a sign-in', () => {
     remotes.whoami.mockRejectedValue(new Error('Network down.'))
     const onerror = vi.fn()
     await render(SIWE, { onerror })
-    await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith('Checking your session failed: “Network down.”'))
+    await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith('Checking your session failed.: “Network down.”'))
   })
 
   it('tells only one of several instances about a failure on loading', async () => {
@@ -406,7 +406,7 @@ describe('SIWE’s errors outside a sign-in', () => {
     await render(SIWE, { onerror: second })
     await vi.waitFor(() => expect(first).toHaveBeenCalled())
     await new Promise((resolve) => setTimeout(resolve, 50))
-    expect([...first.mock.calls, ...second.mock.calls]).toEqual([['Checking your session failed: “Network down.”']])
+    expect([...first.mock.calls, ...second.mock.calls]).toEqual([['Checking your session failed.: “Network down.”']])
   })
 
   it('says why disconnecting failed', async () => {

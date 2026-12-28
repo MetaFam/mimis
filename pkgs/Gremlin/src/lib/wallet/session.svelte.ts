@@ -61,7 +61,6 @@ export const session = {
   /** Takes up the server’s session, asking it once until the next sign-out. */
   resume() {
     if(!browser) return Promise.resolve(null)
-    console.debug({ ME: me, resumed })
     resumed ??= (async () => {
       const asked = changes
       // Refreshed: a query keeps its answer for as long as anything holds it,
@@ -70,13 +69,11 @@ export const session = {
       await asking.refresh()
       const address = await asking ?? null
       if(asked === changes) me = address
-      console.debug({ ME2: me })
       return me
     })().catch((err) => {
       resumed = null
       throw err
     })
-    console.debug({ ME: JSON.stringify(me), resumed })
     return resumed
   },
   signIn() {

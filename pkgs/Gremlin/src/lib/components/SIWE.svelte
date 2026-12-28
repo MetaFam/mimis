@@ -66,8 +66,8 @@
   )
 
   onMount(() => {
-    session.resume().catch(tell('Checking your session failed'))
-    wallet.restore().catch(tell('Reconnecting your wallet failed'))
+    session.resume().catch(tell('Checking your session failed.'))
+    wallet.restore().catch(tell('Reconnecting your wallet failed.'))
   })
 
   /** Signs in, asking for a wallet first if none is connected. */
