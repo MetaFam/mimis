@@ -1,6 +1,7 @@
 import { getAddress } from 'viem'
 import * as v from 'valibot'
 import { error, isHttpError } from '@sveltejs/kit'
+import { ADDRESS } from '#lib/names.js'
 import type { GraphTraversalSource } from '#lib/server/janusgraph.js'
 import type { Content, Listed, Listing } from '#lib/server/listing.js'
 import type { Blocks } from '#lib/server/blocks.js'
@@ -23,7 +24,7 @@ const installed: Scripts = Object.fromEntries(
 const AnswerSchema = v.union([
   v.strictObject({
     walk: v.strictObject({
-      owner: v.pipe(v.string(), v.regex(/^0x[0-9a-f]{40}$/i), v.toLowerCase()),
+      owner: v.pipe(v.string(), v.regex(ADDRESS), v.toLowerCase()),
       uuid: v.optional(v.string()),
       device: v.optional(v.pipe(v.string(), v.uuid(), v.toLowerCase())),
       path: v.array(v.string()),

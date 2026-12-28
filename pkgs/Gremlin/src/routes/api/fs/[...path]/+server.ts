@@ -8,10 +8,7 @@ import { addBytes, catBytes, pin } from '#lib/server/ipfs.js'
 import { inTransaction, ownAddress } from '#lib/server/janusgraph.js'
 import { addFiles } from '#lib/remotes/addFiles.remote.js'
 import { spotId } from '#lib/remotes/spotId.remote.js'
-
-const segments = (path: string) => (
-  path.split('/').filter(Boolean)
-)
+import { pathOf } from '#lib/typedPath.js'
 
 const CommitSchema = v.object({
   entries: v.array(v.object({
@@ -26,7 +23,7 @@ const RenameSchema = v.object({ to: v.string() })
 
 export const GET: RequestHandler = async ({ params, url }) => {
   const address = (await ownAddress({ throw: true }))!
-  const path = segments(params.path)
+  const path = pathOf(params.path)
   const op = url.searchParams.get('op')
 
   switch(op) {
@@ -66,7 +63,7 @@ export const GET: RequestHandler = async ({ params, url }) => {
  */
 export const PUT: RequestHandler = async ({ params, request }) => {
   const address = (await ownAddress({ throw: true }))!
-  const path = segments(params.path)
+  const path = pathOf(params.path)
   const { cid, size } = await addBytes(
     new Uint8Array(await request.arrayBuffer())
   )
@@ -79,21 +76,21 @@ export const PUT: RequestHandler = async ({ params, request }) => {
 
 export const POST: RequestHandler = async ({ params, request, url }) => {
   const address = (await ownAddress({ throw: true }))!
-  const path = segments(params.path)
+  const path = pathOf(params.path)
   const op = url.searchParams.get('op')
 
   switch(op) {
     case 'commit': {
       const { entries } = v.parse(CommitSchema, await request.json())
       const byDir = Map.groupBy(entries, ({ path }) => (
-        segments(path).slice(0, -1).join('/')
+        pathOf(path).slice(0, -1).join('/')
       ))
       const results: Record<string, unknown> = {}
       for(const [dir, staged] of byDir) {
         const ids = await addFiles({
-          path: segments(dir),
+          path: pathOf(dir),
           files: staged.map(({ path, cid, type, size }) => (
-            { cid, type, size, name: segments(path).at(-1)! }
+            { cid, type, size, name: pathOf(path).at(-1)! }
           )),
         })
         staged.forEach(({ path, cid }, idx) => {
@@ -115,7 +112,7 @@ export const POST: RequestHandler = async ({ params, request, url }) => {
       const { to } = v.parse(RenameSchema, await request.json())
       const now = new Date().toISOString()
       await inTransaction((source) => (
-        renameEntry({ source, address, from: path, to: segments(to), now })
+        renameEntry({ source, address, from: path, to: pathOf(to), now })
       ))
       return json({ renamed: to })
     }
@@ -131,7 +128,7 @@ export const POST: RequestHandler = async ({ params, request, url }) => {
  */
 export const DELETE: RequestHandler = async ({ params, url }) => {
   const address = (await ownAddress({ throw: true }))!
-  const path = segments(params.path)
+  const path = pathOf(params.path)
   const recursive = url.searchParams.get('recursive') === 'true'
   const now = new Date().toISOString()
   await inTransaction((source) => (

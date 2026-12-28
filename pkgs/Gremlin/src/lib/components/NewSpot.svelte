@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { isHttpError } from '@sveltejs/kit'
   import { listing } from '#lib/remotes/listing.remote.js'
   import { spotId } from '#lib/remotes/spotId.remote.js'
   import { upsertSpot } from '#lib/remotes/upsertSpot.remote.js'
+  import { messageOf } from '#lib/errors.js'
 
   let {
     self = $bindable(),
@@ -26,11 +26,7 @@
       form.reset()
     } catch(err) {
       console.error({ addSpot: err })
-      onerror(
-        isHttpError(err)
-        ? `HTTP Error: ${err.status}: ${err.body.message}`
-        : (err as Error).message
-      )
+      onerror(messageOf(err))
     }
   }
 </script>

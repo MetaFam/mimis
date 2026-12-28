@@ -1,15 +1,14 @@
 import gremlin from 'gremlin'
 import { error } from '@sveltejs/kit'
 import { getAddress } from 'viem'
+import { ADDRESS, UUID } from '#lib/names.js'
 import type { Process } from '#lib/server/programs.js'
 
 const { statics: __ } = gremlin.process
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 const addressOf = (segment: string) => {
   const hex = segment.slice(2)
-  const valid = /^0x[0-9a-f]{40}$/i.test(segment) && (
+  const valid = ADDRESS.test(segment) && (
     hex === hex.toLowerCase()
     || hex === hex.toUpperCase()
     || getAddress(segment) === segment

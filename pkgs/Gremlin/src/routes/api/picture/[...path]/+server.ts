@@ -5,6 +5,7 @@ import { g } from '#lib/server/janusgraph.js'
 import { isInstalled, pictureOf, run } from '#lib/server/programs.js'
 import { publishedAt } from '#lib/server/published.js'
 import { Settings } from '#lib/settings.svelte.js'
+import { pathOf } from '#lib/typedPath.js'
 import type { RequestHandler } from './$types'
 
 const NONE = 'No picture.'
@@ -14,7 +15,7 @@ const NONE = 'No picture.'
  * their published root’s, if it’s an image.
  */
 export const GET: RequestHandler = async ({ params, cookies }) => {
-  const path = params.path.split('/').filter(Boolean)
+  const path = pathOf(params.path)
   if(!isInstalled(path[0])) error(400, `“/${params.path}” isn’t a script’s.`)
   const source = g()
   const found = await run({ source, script: path[0], at: [path[0]], rest: path.slice(1) }).catch((err) => {

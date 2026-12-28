@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
   import { navigateOnClick, toHTTP } from '#lib'
+  import { hrefOf } from '#lib/links.js'
   import { searchSpots } from '#lib/remotes/searchSpots.remote.js'
   import { PAGE_SIZE, partsOf } from '#lib/search.js'
   import { placeheld } from '#lib/placeheld.js'
@@ -86,7 +87,7 @@
           {#each results as { id, names, thumb, types } (id)}
             <li>
               <a
-                href={resolve(`${[...path, ...names].join('/')}/`)}
+                href={resolve(hrefOf([...path, ...names]))}
                 onclick={choose(names)}
               >
                 {#if thumb?.type.startsWith('video/')}

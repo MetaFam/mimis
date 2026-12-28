@@ -85,12 +85,14 @@ describe('the breadcrumbs', () => {
 })
 
 describe('names in the breadcrumbs', () => {
-  it.each(['100%', 'a%41', 'a?b#c&d', '𝕏 é'])('shows %j as it is (023 R9)', async (name) => {
+  it.each(['100%', 'a%41', 'a?b#c&d', '𝕏 é', 'https:'])('shows %j as it is, & links to it (023 R9)', async (name) => {
     await render(FileView, { props: { path: [name], me: null } })
     await vi.waitFor(() => (
       expect(document.querySelector('#crumbs li:last-child a span')?.textContent).toBe(`${name}/`)
     ))
-    expect(document.querySelector<HTMLElement>('#crumbs li:last-child a')!.title).toBe(name)
+    const crumb = document.querySelector<HTMLAnchorElement>('#crumbs li:last-child a')!
+    expect(crumb.title).toBe(name)
+    expect(crumb.getAttribute('href')).toBe(`/${encodeURIComponent(name)}/`)
   })
 })
 

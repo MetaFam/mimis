@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatLink, parseLink, publishedOf, siteURL } from './links.js'
+import { formatLink, hrefOf, parseLink, publishedOf, siteURL } from './links.js'
 
 const author = `0x${'a11'.repeat(13)}a`
 const Author = `0x${'A11a11'.repeat(6)}a11A`
@@ -150,5 +150,17 @@ describe('publishedOf with a path (017)', () => {
 
   it('is null for the visitor’s own tree elsewhere', () => {
     expect(of('', ['docs'])).toBeNull()
+  })
+})
+
+describe('hrefOf()', () => {
+  it.each([
+    [[], ''],
+    [['docs', 'notes'], 'docs/notes/'],
+    [['a?b#c&d', '100%'], 'a%3Fb%23c%26d/100%25/'],
+    [['https:', 'a/b'], 'https%3A/a%2Fb/'],
+    [['𝕏 é'], '%F0%9D%95%8F%20%C3%A9/'],
+  ])('writes %j as %j', (path, href) => {
+    expect(hrefOf(path)).toBe(href)
   })
 })

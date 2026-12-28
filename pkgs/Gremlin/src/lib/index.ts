@@ -1,8 +1,8 @@
-import { isHttpError } from '@sveltejs/kit'
 import { moveSpot } from '#lib/remotes/moveSpot.remote.js'
 import { moveContent } from '#lib/remotes/moveContent.remote.js'
 import { listing } from '#lib/remotes/listing.remote.js'
 import { spotId } from '#lib/remotes/spotId.remote.js'
+import { messageOf } from '#lib/errors.js'
 import { addFiles } from '#lib/ipfs.js'
 import uploads, { begin, type Drop, type UploadItem } from '#lib/uploads.svelte.js'
 import { splitName } from '#lib/mimetypes.js'
@@ -465,7 +465,7 @@ export function dropGenerator(
         await dropped(evt)
       } catch(err) {
         if(!onerror) throw err
-        onerror(isHttpError(err) ? err.body.message : (err as Error).message)
+        onerror(messageOf(err))
       }
     }
 

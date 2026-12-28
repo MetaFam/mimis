@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { isHttpError } from '@sveltejs/kit'
   import { untrack } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
   import { CID } from 'multiformats/cid'
   import FoldingList from './FoldingList.svelte'
   import { toHTTP } from '#lib'
+  import { messageOf } from '#lib/errors.js'
   import { comparePaths } from '#lib/names.js'
   import { below, FOLD_OVER, nest, type Row } from '#lib/pendingTree.js'
   import { blocksOn, putAll } from '#lib/blockStore.js'
@@ -81,9 +81,6 @@
   const why: Record<string, string> = {
     connect: 'to connect', new: 'new', move: 'moved',
   }
-  const messageOf = (err: unknown) => (
-    isHttpError(err) ? err.body.message : (err as Error).message
-  )
 
   // A wallet may connect while the dialog is open.
   $effect(() => {

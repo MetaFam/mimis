@@ -9,6 +9,7 @@ import {
   type GraphTraversalSource, type Id,
 } from '#lib/server/janusgraph.js'
 import { layerRows, resolveSpots, visibleLinks } from '#lib/server/listing.js'
+import { textOf } from '#lib/typedPath.js'
 
 const { statics: __, P } = gremlin.process
 
@@ -17,8 +18,6 @@ interface Where {
   address: string
   path: Array<string>
 }
-
-const shown = (path: Array<string>) => `/${path.map((name) => `${name}/`).join('')}`
 
 /**
  * The uuid of the Spot that holds the link `edge` names: its own
@@ -51,9 +50,9 @@ export async function renameSpot(
 
   const links = await linksAt({ source, address, path })
   const named = links.filter((link) => link.name === from)
-  if(named.length === 0) error(404, `No entry named “${from}” at ${shown(path)}`)
+  if(named.length === 0) error(404, `No entry named “${from}” at ${textOf(path)}`)
   if(links.some((link) => link.own && link.name === name)) {
-    error(409, `${shown(path)} already contains “${name}”`)
+    error(409, `${textOf(path)} already contains “${name}”`)
   }
   const owned = new Map<Id, Promise<boolean>>()
   const isOwn = (spot: Id) => {
@@ -283,12 +282,12 @@ export async function followMount({ source, address, mount, now }: Resolving) {
   if(notice.to == null) {
     error(
       400,
-      `${notice.owner} moved “${link.name}” where you can’t follow it, to ${shown(notice.ownerPath)} in their tree.`,
+      `${notice.owner} moved “${link.name}” where you can’t follow it, to ${textOf(notice.ownerPath)} in their tree.`,
     )
   }
   const there = await linksAt({ source, address, path: notice.to })
   if(there.some((other) => other.own && other.name === name)) {
-    error(409, `${shown(notice.to)} already contains “${name}”`)
+    error(409, `${textOf(notice.to)} already contains “${name}”`)
   }
   const spot = await spotAt({ source, address, path: notice.to, now })
   await (

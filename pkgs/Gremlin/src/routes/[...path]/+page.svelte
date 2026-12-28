@@ -1,6 +1,5 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { isHttpError } from '@sveltejs/kit'
   import { page } from '$app/state'
   import { afterNavigate, goto, refreshAll } from '$app/navigation'
   import { resolve } from '$app/paths'
@@ -26,15 +25,17 @@
   import { myDevice } from '#lib/remotes/myDevice.remote.js'
   import { published as readPublished } from '#lib/remotes/published.remote.js'
   import { pending } from '#lib/remotes/pending.remote.js'
-  import { formatLink, parseLink, publishedOf, siteURL, type Link } from '#lib/links.js'
+  import { messageOf } from '#lib/errors.js'
+  import { formatLink, hrefOf, parseLink, publishedOf, siteURL, type Link } from '#lib/links.js'
   import { logHeader, within } from '#lib'
   import { partsOf } from '#lib/search.js'
-  import { queryOf, viewOf } from '#lib/views.js'
+  import { pathOf } from '#lib/typedPath.js'
+  import { SPOTS, queryOf, viewOf } from '#lib/views.js'
   import Eyes from '#assets/infinity eyes.svg'
   import Background from '#assets/background.svg'
 
   let errorMsg = $state<string | null>(null)
-  const initial = page.params.path?.split('/').filter(Boolean) ?? []
+  const initial = pathOf(page.params.path ?? '')
   let path = $state(initial)
   let view = $state(viewOf(page.url.searchParams))
   /** The published tree the address names, if it names one. */
@@ -68,13 +69,7 @@
   })
 
   afterNavigate(async ({ to }) => {
-    path = (
-      to?.url.pathname
-      .split('/')
-      .map(decodeURIComponent)
-      .filter(Boolean)
-      ?? []
-    )
+    path = pathOf(to?.url.pathname ?? '').map(decodeURIComponent)
     view = viewOf(to?.url.searchParams ?? new URLSearchParams())
     reference = publishedOf(to?.url.searchParams ?? new URLSearchParams(), path)
   })
@@ -90,13 +85,10 @@
   $effect(() => {
     const wanted = path.join('/')
     const asked = queryOf(view)
-    const at = resolve(path.length > 0 ? `${path.map(encodeURIComponent).join('/')}/` : '')
     // `resolve()` takes no query, so the asked-for view rides after it.
-    const address = `${at}${queryOf(view, published ?? undefined)}`
+    const address = `${resolve(hrefOf(path))}${queryOf(view, published ?? undefined)}`
     untrack(() => {
-      const current = (
-        page.url.pathname.split('/').map(decodeURIComponent).filter(Boolean)
-      )
+      const current = pathOf(page.url.pathname).map(decodeURIComponent)
       if(
         current.join('/') === wanted
         && queryOf(viewOf(page.url.searchParams)) === asked
@@ -107,10 +99,7 @@
   })
 
   /** A link’s site URL, resolved, with its reference in the query. */
-  const addressOf = (link: Link) => {
-    const [, query = ''] = siteURL(link).split('?')
-    return `${resolve(link.path.length > 0 ? `${link.path.map(encodeURIComponent).join('/')}/` : '')}${query ? `?${query}` : ''}`
-  }
+  const addressOf = (link: Link) => `${resolve(hrefOf(link.path))}${queryOf(SPOTS, link)}`
 
   // A `web+mimis` handler arrives with its link in `?link=` (R8).
   $effect(() => {
@@ -206,7 +195,7 @@
       logDialog?.showModal()
       form.reset()
     } catch(err) {
-      errorMsg = isHttpError(err) ? err.body.message : (err as Error).message
+      errorMsg = messageOf(err)
     }
   }
 

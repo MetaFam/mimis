@@ -1,3 +1,5 @@
+import { ADDRESS, UUID } from '#lib/names.js'
+import { pathOf, textOf } from '#lib/typedPath.js'
 import { SPOTS, queryOf, type View } from '#lib/views.js'
 
 /** A Mïmis link: a path in what `author` published, from `device` or every one. */
@@ -10,8 +12,6 @@ export type Published = Omit<Link, 'path'>
 /** A published tree: an author’s, or, with no author, one the path itself leads into. */
 export type Reference = Published | { author?: undefined, device?: string }
 
-const ADDRESS = /^0x[0-9a-f]{40}$/i
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // Parsed by hand: the URL parser refuses a scheme that isn’t ASCII, as
 // `mïmis` isn’t.
 const LINK = new RegExp(
@@ -27,7 +27,7 @@ export function parseLink(text: string): Link | null {
     return {
       author: author.toLowerCase(),
       ...(device ? { device: device.toLowerCase() } : {}),
-      path: rest.split('/').filter(Boolean).map(decodeURIComponent),
+      path: pathOf(rest).map(decodeURIComponent),
     }
   } catch {
     return null
@@ -40,18 +40,22 @@ const escaped = (segment: string) => (
     SAFE.test(char) || char.codePointAt(0)! > 0x7f ? char : encodeURIComponent(char)
   )).join('')
 )
-const trailing = (path: Array<string>) => (path.length > 0 ? '/' : '')
+
+/** `path` as this site’s address for it, relative to its root, as `resolve()` takes one. */
+export const hrefOf = (path: Array<string>) => (
+  path.map((name) => `${encodeURIComponent(name)}/`).join('')
+)
 
 export function formatLink({ author, device, path }: Link) {
   return (
     `mïmis://${author.toLowerCase()}${device ? `@${device.toLowerCase()}` : ''}`
-    + `/${path.map(escaped).join('/')}${trailing(path)}`
+    + textOf(path.map(escaped))
   )
 }
 
 export function siteURL({ author, device, path }: Link, view: View = SPOTS) {
   return (
-    `/${path.map(encodeURIComponent).join('/')}${trailing(path)}`
+    `/${hrefOf(path)}`
     + queryOf(view, {
       author: author.toLowerCase(), ...(device ? { device: device.toLowerCase() } : {}),
     })

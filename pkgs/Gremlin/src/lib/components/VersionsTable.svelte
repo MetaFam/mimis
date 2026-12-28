@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { isHttpError } from '@sveltejs/kit'
   import type { Content } from '#lib/remotes/listing.remote.js'
   import { versions, type Version } from '#lib/remotes/versions.remote.js'
   import { publishedVersions } from '#lib/remotes/published.remote.js'
   import type { Reference } from '#lib/links.js'
+  import { messageOf } from '#lib/errors.js'
   import { navigateOnClick } from '#lib'
   import { sizeOf } from '#lib/size.js'
+  import { stampOf } from '#lib/stamp.js'
 
   let {
     path,
@@ -35,9 +36,7 @@
       : versions({ path, content: content.uuid })
     )
     .then((found) => rows = found)
-    .catch((err) => (
-      onerror(isHttpError(err) ? err.body.message : (err as Error).message)
-    ))
+    .catch((err) => onerror(messageOf(err)))
   })
 </script>
 
@@ -63,13 +62,7 @@
               onclick={navigateOnClick({
                 target: path, set: () => open(version),
               })}
-            >{#if version.createdAt}<time datetime={version.createdAt}>
-              {
-                new Date(version.createdAt)
-                .toLocaleString('sv-SE')
-                .replace(/-/g, '/').replace(' ', '@')
-              }
-            </time>{:else}<code title={version.cid}>…{version.cid.slice(-8)}</code>{/if}</a>
+            >{#if version.createdAt}<time datetime={version.createdAt}>{stampOf(version.createdAt)}</time>{:else}<code title={version.cid}>…{version.cid.slice(-8)}</code>{/if}</a>
             {#if version.current}<b class="mark"> current</b>{/if}
           </td>
           <td class="authors">{version.authors.join(', ')}</td>

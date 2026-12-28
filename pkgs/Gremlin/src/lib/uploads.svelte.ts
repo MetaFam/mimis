@@ -1,4 +1,4 @@
-import { isHttpError } from '@sveltejs/kit'
+import { messageOf } from '#lib/errors.js'
 import settings from '#lib/settings.svelte.js'
 
 export type Outcome = 'waiting' | 'uploading' | 'added' | 'failed'
@@ -75,10 +75,8 @@ export function dismiss() {
 }
 
 export function failureOf(err: unknown) {
-  if(isHttpError(err)) return err.body.message
   if(err instanceof TypeError && err.message === 'Failed to fetch') {
     return `Unable to connect to IPFS daemon @ ${settings.ipfsAPI}.`
   }
-  if(err instanceof Error) return err.message
-  return String(err)
+  return messageOf(err)
 }

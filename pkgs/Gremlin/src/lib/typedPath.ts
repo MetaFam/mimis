@@ -1,5 +1,5 @@
-/** `path` as its breadcrumbs read, ending in a “/” if it’s shown as a `folder`. */
-export const textOf = (path: Array<string>, folder: boolean) => (
+/** `path` as its breadcrumbs read, ending in a “/” as a folder does, unless `folder` is false. */
+export const textOf = (path: Array<string>, folder = true) => (
   `/${path.join('/')}${folder && path.length > 0 ? '/' : ''}`
 )
 

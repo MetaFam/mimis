@@ -3,7 +3,7 @@
   import { getAddress } from 'viem'
   import { listing, type Listing } from '#lib/remotes/listing.remote.js'
   import { published as readPublished } from '#lib/remotes/published.remote.js'
-  import type { Reference } from '#lib/links.js'
+  import { hrefOf, type Reference } from '#lib/links.js'
   import { dropGenerator, navigateOnClick, toHTTP } from '#lib'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
   import { USERS, shortened } from '#lib/names.js'
@@ -119,7 +119,6 @@
     {/if}
     {#each { length: path.length + 1 }, idx}
       {@const toHere = path.slice(0, idx)}
-      {@const whole = `${toHere.join('/')}${idx > 0 ? '/' : ''}`}
       {@const { source, target } = published ? { source: inert, target: inert } : dropGenerator({ path: () => toHere, onerror })}
       {@const name = toHere.at(-1) ?? '¡ℍ𝕖𝕣𝕖!' as 'Here'}
       {@const last = idx === path.length}
@@ -137,7 +136,7 @@
           selected = selected === idx ? null : idx
         }}>⇨</button>
         <a
-          href={`${resolve(whole)}${queryOf(SPOTS, published ?? undefined)}`}
+          href={`${resolve(hrefOf(toHere))}${queryOf(SPOTS, published ?? undefined)}`}
           title={idx === 0 ? (whose ?? address ?? '𝙍𝙤𝙤𝙩') : name}
           onclick={navigateOnClick(
             {

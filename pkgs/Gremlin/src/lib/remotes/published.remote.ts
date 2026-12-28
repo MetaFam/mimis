@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 import { error } from '@sveltejs/kit'
 import { query } from '$app/server'
+import { ADDRESS } from '#lib/names.js'
 import { kuboBlocks } from '#lib/server/blocks.js'
 import { rethrow } from '#lib/server/errors.js'
 import { g, layerOf, ownAddress } from '#lib/server/janusgraph.js'
@@ -15,7 +16,7 @@ export type {
 } from '#lib/server/published.js'
 export type { Entries, Entry, Refused } from '#lib/server/programs.js'
 
-const author = v.pipe(v.string(), v.regex(/^0x[0-9a-fA-F]{40}$/), v.toLowerCase())
+const author = v.pipe(v.string(), v.regex(ADDRESS), v.toLowerCase())
 const device = v.pipe(v.string(), v.regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/))
 const path = v.pipe(v.array(v.string()), v.maxLength(256))
 

@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { isHttpError } from '@sveltejs/kit'
   import { place, ranking } from '#lib/remotes/ranking.remote.js'
   import { listing, type Content } from '#lib/remotes/listing.remote.js'
+  import { messageOf } from '#lib/errors.js'
   import { addFiles } from '#lib/ipfs.js'
   import { begin } from '#lib/uploads.svelte.js'
   import { RANK_DRAG, menuOn, navigateOnClick, toHTTP } from '#lib'
@@ -38,16 +38,12 @@
   /** The row a drag is over: the place a row would take, or the Content a file would version. */
   let over = $state<number | null>(null)
 
-  const message = (err: unknown) => (
-    isHttpError(err) ? err.body.message : (err as Error).message
-  )
-
   async function move(content: Row['id'], index: number) {
     busy = true
     try {
       await place({ path, content, index })
     } catch(err) {
-      onerror(message(err))
+      onerror(messageOf(err))
     } finally {
       busy = false
     }
@@ -62,7 +58,7 @@
       ranking({ path }).refresh()
       listing({ path }).refresh()
     } catch(err) {
-      onerror(message(err))
+      onerror(messageOf(err))
     } finally {
       busy = false
     }
@@ -91,7 +87,7 @@
       ranking({ path }).refresh()
       listing({ path }).refresh()
     } catch(err) {
-      onerror(message(err))
+      onerror(messageOf(err))
     } finally {
       busy = false
     }
@@ -213,7 +209,7 @@
       {/snippet}
       {#snippet failed(err)}
         {@render table(contents, false)}
-        <p class="note">{message(err)}</p>
+        <p class="note">{messageOf(err)}</p>
       {/snippet}
     </svelte:boundary>
     {@render adding()}

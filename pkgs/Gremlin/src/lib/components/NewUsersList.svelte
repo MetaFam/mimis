@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { isHttpError } from '@sveltejs/kit'
   import { addUsersList } from '#lib/remotes/addUsersList.remote.js'
+  import { messageOf } from '#lib/errors.js'
   import { USERS } from '#lib/names.js'
 
   let {
@@ -22,7 +22,7 @@
       self?.close()
       name = USERS
     } catch(err) {
-      onerror(isHttpError(err) ? err.body.message : (err as Error).message)
+      onerror(messageOf(err))
     }
   }
 </script>

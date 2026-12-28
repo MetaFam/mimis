@@ -6,6 +6,7 @@ import {
   contentsOf, rankedContents, resolveSpots, type Content,
 } from '#lib/server/listing.js'
 import type { GraphTraversal } from '#lib/server/janusgraph.js'
+import { textOf } from '#lib/typedPath.js'
 
 const { statics: __, TextP, scope: Scope } = gremlin.process
 type GraphTraversalSource = (
@@ -136,7 +137,7 @@ export async function searchSpots(
   try {
     const start = await startOf({ source, from, path, maxDepth })
     if(start == null) {
-      error(404, `No Spot at /${path.map((elem) => `${elem}/`).join('')}.`)
+      error(404, `No Spot at ${textOf(path)}.`)
     }
     const rows = await (
       searchTraversal({ source, start, parts, offset }).toList()

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { isHttpError } from '@sveltejs/kit'
   import { resolve } from '$app/paths'
   import { goto } from '$app/navigation'
   import ChoicesTable from './ChoicesTable.svelte'
@@ -17,10 +16,12 @@
     published as readPublished, publishedVersions,
     type Conglomeration, type Entries, type Entry, type Missing, type PublishedListing, type Refused,
   } from '#lib/remotes/published.remote.js'
-  import { publishedOf, type Reference } from '#lib/links.js'
+  import { messageOf } from '#lib/errors.js'
+  import { hrefOf, publishedOf, type Reference } from '#lib/links.js'
   import { dropGenerator, menuOn, navigateOnClick, toHTTP } from '#lib'
   import settings, { type DetailsView } from '#lib/settings.svelte.js'
   import { sizeOf } from '#lib/size.js'
+  import { stampOf } from '#lib/stamp.js'
   import { partsOf } from '#lib/search.js'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
   import { shortened } from '#lib/names.js'
@@ -77,7 +78,7 @@
 
   /** Where `next` is shown, at `at`. */
   const addressOf = (next: View, at = path, by = reference()) => (
-    `${resolve(at.length > 0 ? `${at.map(encodeURIComponent).join('/')}/` : '')}${queryOf(next, by)}`
+    `${resolve(hrefOf(at))}${queryOf(next, by)}`
   )
 
   /** Whether the Content has a version `cid`, which the listing can’t say. */
@@ -92,9 +93,6 @@
   /** The time `device`’s latest Update says it was made. */
   const timeOf = ({ devices }: Conglomeration, device: string) => (
     devices.find((each) => each.device === device)?.at
-  )
-  const stamp = (at?: string) => (
-    at ? new Date(at).toLocaleString('sv-SE').replace(/-/g, '/').replace(' ', '@') : ''
   )
 
   /** A conglomeration’s folders, & a row for each device’s file. */
@@ -209,8 +207,7 @@
       await deleteSpot({ what: Number(id), from: Number(from), name })
       listing({ path }).refresh()
     } catch(err) {
-      if(!onerror) throw err
-      onerror(isHttpError(err) ? err.body.message : (err as Error).message)
+      onerror(messageOf(err))
     }
   }
 
@@ -269,7 +266,7 @@
       name,
       label: name,
       at: [...path, name],
-      href: `${resolve([...path, name].map(encodeURIComponent).join('/'))}${queryOf(SPOTS, reference())}`,
+      href: addressOf(SPOTS, [...path, name]),
       go: enter,
       menu: (fixed ? undefined : menuFor(editable)) as ((evt: MouseEvent) => void) | undefined,
       drag: (fixed ? null : { kind: 'spot', id, from }) as Drag | null,
@@ -673,7 +670,7 @@
                 )}>{name}</a></td>
                 <td class="type">{content.type}</td>
                 <td class="device" title={content.device}>{content.device.slice(0, 8)}</td>
-                <td><time datetime={when}>{stamp(when)}</time></td>
+                <td><time datetime={when}>{when ? stampOf(when) : ''}</time></td>
               </tr>
             {/each}
           </tbody>

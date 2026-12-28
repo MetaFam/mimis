@@ -113,6 +113,14 @@ describe('SearchResults', () => {
     .toBe('/a/b/emma/')
   })
 
+  it('links to a result whose names have characters an address reserves', async () => {
+    await settle()
+    calls[0].resolve(page(['b?c#d/100% emma']))
+    await vi.waitFor(() => expect(links()).toEqual(['b?c#d/100% emma/']))
+    expect(el<HTMLAnchorElement>('#search-results a')?.getAttribute('href'))
+    .toBe('/a/b%3Fc%23d/100%25%20emma/')
+  })
+
   it('starts a line with a preview of its displayable content', async () => {
     await settle()
     calls[0].resolve({

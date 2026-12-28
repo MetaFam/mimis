@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { isHttpError } from '@sveltejs/kit'
   import { listing } from '#lib/remotes/listing.remote.js'
   import { renameSpot } from '#lib/remotes/renameSpot.remote.js'
+  import { messageOf } from '#lib/errors.js'
   import { nameProblem } from '#lib/names.js'
   import { relocate } from '#lib/relocations.svelte.js'
 
@@ -46,7 +46,7 @@
       dialog?.close()
       onrenamed(to)
     } catch(err) {
-      onerror(isHttpError(err) ? err.body.message : (err as Error).message)
+      onerror(messageOf(err))
     }
   }
 </script>

@@ -10,6 +10,10 @@ describe('textOf()', () => {
   ])('writes %j, a folder: %j, as %j', (path, folder, text) => {
     expect(textOf(path, folder)).toBe(text)
   })
+
+  it('writes a folder unless told otherwise', () => {
+    expect(textOf(['docs', 'notes'])).toBe('/docs/notes/')
+  })
 })
 
 describe('pathOf()', () => {

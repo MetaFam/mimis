@@ -3,6 +3,7 @@
   import { isHttpError } from '@sveltejs/kit'
   import { refreshAll } from '$app/navigation'
   import Welcome from '#lib/components/Welcome.svelte'
+  import { messageOf } from '#lib/errors.js'
 
   let { children }: { children: Snippet } = $props()
 
@@ -11,9 +12,6 @@
   // as the `HttpError` that was thrown.
   const statusOf = (error: unknown) => (
     isHttpError(error) ? error.status : (error as Partial<App.Error> | null)?.status
-  )
-  const messageOf = (error: unknown) => (
-    isHttpError(error) ? error.body.message : (error as Error | null)?.message ?? String(error)
   )
 </script>
 
