@@ -6,6 +6,7 @@
   import { begin } from '#lib/uploads.svelte.js'
   import { RANK_DRAG, menuOn, navigateOnClick, toHTTP } from '#lib'
   import { sizeOf } from '#lib/size.js'
+  import { placeheld } from '#lib/placeheld.js'
   import type { Reference } from '#lib/links.js'
 
   let {
@@ -167,7 +168,7 @@
           <td class="rank">{index + 1}</td>
           <td class="preview"><a href={href(row)} onclick={opening} draggable="false">
             {#if type.startsWith('image/')}
-              <img src={toHTTP({ cid })} alt="" draggable="false"/>
+              <img {@attach placeheld(toHTTP({ cid }))} alt="" draggable="false"/>
             {:else}
               View
             {/if}

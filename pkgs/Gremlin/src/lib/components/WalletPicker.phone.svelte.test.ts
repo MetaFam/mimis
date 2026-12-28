@@ -86,7 +86,8 @@ describe('the pairing view on a phone (US5)', () => {
     const links = [...dialog().querySelectorAll<HTMLAnchorElement>('li a')]
     expect(links.map((link) => link.getAttribute('href'))).toEqual(APPS.map((app) => appLink(app, URI)))
     expect(links.map((link) => link.textContent?.trim())).toEqual(['App A', 'App B'])
-    expect(links.map((link) => link.querySelector('img')?.getAttribute('src'))).toEqual(APPS.map(({ icon }) => icon))
+    expect(links.map((link) => link.querySelector('img')?.dataset.src)).toEqual(APPS.map(({ icon }) => icon))
+    expect(links.every((link) => link.querySelector('img')?.dataset.image)).toBe(true)
     expect(named('Other wallet')?.getAttribute('href')).toBe(URI)
     expect(named('Copy pairing link')).toBeDefined()
     expect(spinning()).toBe(false)

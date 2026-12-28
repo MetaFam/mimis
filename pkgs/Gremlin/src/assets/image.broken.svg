@@ -1,0 +1,15 @@
+<svg version="1.1" viewBox="0 0 90.8 71" xmlns="http://www.w3.org/2000/svg">
+  <g transform="translate(-.162 .817)">
+    <g transform="translate(17.5 -31.7)">
+      <g transform="translate(128 8.57)">
+        <path transform="translate(-17.5 31.7)" d="m-98.6-6.5h-21.2c-3 0-5.41 3.89-5.41 8.72v43.3c0 4.83 2.41 8.72 5.41 8.72h33.5l-9.95-17.2 8.57-12-5.41-7.97 4.81-10.5z" style="fill-rule:evenodd;fill:#83c3ff;paint-order:stroke fill markers;stroke-miterlimit:3.5;stroke-width:5.77;stroke:#000"/>
+        <path d="m-108 61.8-9.84-11.1-24 26.9 3.93 8.08 34.4.062-9.65-16.7z" style="fill-rule:evenodd;fill:#05ae34;paint-order:stroke fill markers;stroke-linejoin:round;stroke-miterlimit:3.5;stroke-width:5.77;stroke:#000"/>
+      </g>
+      <g transform="translate(110 26.2)">
+        <path transform="translate(-17.5 31.7)" d="m-64-19.6 10.4 13-4.81 10.5 5.41 7.97-8.57 12 9.95 17.2h24.2c3 0 5.41-3.89 5.41-8.72v-43.3c0-4.83-2.41-8.72-5.41-8.72z" style="fill-rule:evenodd;fill:#83c3ff;paint-order:stroke fill markers;stroke-miterlimit:3.5;stroke-width:5.77;stroke:#000"/>
+        <circle transform="translate(-17.5 31.7)" cx="-38.5" cy="-8.47" r="4.59" style="fill-rule:evenodd;fill:#f3ba33;paint-order:stroke fill markers;stroke-linejoin:round;stroke-miterlimit:3.5;stroke-width:5.5;stroke:#000"/>
+        <path d="m-74.1 48.5-5.15 7.23 9.65 16.7 24.3.0439 5.21-7.44-20.3-23.4-10.8 10.2z" style="fill-rule:evenodd;fill:#05ae34;paint-order:stroke fill markers;stroke-linejoin:round;stroke-miterlimit:3.5;stroke-width:5.77;stroke:#000"/>
+      </g>
+    </g>
+  </g>
+</svg>

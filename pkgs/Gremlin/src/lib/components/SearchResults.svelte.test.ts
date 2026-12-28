@@ -140,7 +140,8 @@ describe('SearchResults', () => {
     const [pic, clip, plain, empty] = all('#search-results ol > li > a')
     const img = pic.firstElementChild as HTMLImageElement
     expect(img.tagName).toBe('IMG')
-    expect(img.getAttribute('src')).toBe(toHTTP({ cid: CID_A }))
+    expect(img.dataset.src).toBe(toHTTP({ cid: CID_A }))
+    expect(img.dataset.image).toBeDefined()
     expect(img.alt).toBe('')
     const video = clip.firstElementChild as HTMLVideoElement
     expect(video.tagName).toBe('VIDEO')
@@ -150,6 +151,7 @@ describe('SearchResults', () => {
     const folder = empty.firstElementChild as HTMLImageElement
     expect(folder.tagName).toBe('IMG')
     expect(folder.getAttribute('src')).toBe(Folder)
+    expect(folder.dataset.image).toBeUndefined()
     expect(folder.classList.contains('folder')).toBe(true)
     expect(folder.alt).toBe('')
   })

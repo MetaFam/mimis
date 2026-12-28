@@ -3,6 +3,7 @@
   import { navigateOnClick, toHTTP } from '#lib'
   import { searchSpots } from '#lib/remotes/searchSpots.remote.js'
   import { PAGE_SIZE, partsOf } from '#lib/search.js'
+  import { placeheld } from '#lib/placeheld.js'
   import Folder from '#assets/folder.svg'
 
   let {
@@ -96,7 +97,7 @@
                     preload="metadata"
                   ></video>
                 {:else if thumb}
-                  <img class="thumb" src={toHTTP({ cid: thumb.cid })} alt=""/>
+                  <img class="thumb" {@attach placeheld(toHTTP({ cid: thumb.cid }))} alt=""/>
                 {:else if types.length === 0}
                   <img class="thumb folder" src={Folder} alt=""/>
                 {/if}

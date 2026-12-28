@@ -444,7 +444,7 @@ describe('addresses (US5)', () => {
   it('marks an older version asked for by its address', async () => {
     await at('/a/hat/?content=h2&version=bafyOld')
     await vi.waitFor(() => expect(panes()[0].querySelector('[data-screen="D"] .older')).not.toBeNull())
-    expect(panes()[0].querySelector('[data-screen="D"] img')!.getAttribute('src')).toContain('bafyOld')
+    expect(panes()[0].querySelector<HTMLImageElement>('[data-screen="D"] img')!.dataset.src).toContain('bafyOld')
   })
 
   it('makes each screen change its own history entry', async () => {

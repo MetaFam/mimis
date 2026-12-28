@@ -4,6 +4,7 @@
   import { menuOn, navigateOnClick, toHTTP } from '#lib'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
   import { sizeOf } from '#lib/size.js'
+  import { placeheld } from '#lib/placeheld.js'
 
   let {
     content,
@@ -48,7 +49,7 @@
   {#if content.type.startsWith('image/')}
     <a {href} {onclick}>
       <img
-        {src}
+        {@attach placeheld(src)}
         alt={name}
         draggable="true"
         use:drag

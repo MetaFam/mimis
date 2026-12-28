@@ -11,6 +11,8 @@ import { versions } from '#lib/remotes/versions.remote.js'
 import { Refreshable } from '#lib/fixtures/refreshable.svelte.js'
 import People from '#assets/users.svg?url'
 import Folder from '#assets/folder.svg?url'
+import Placeholder from '#assets/image.svg?url'
+import Broken from '#assets/image.broken.svg?url'
 
 type Listed = (where?: { path: Array<string> }) => Promise<Listing> & { refresh: () => void }
 
@@ -167,8 +169,32 @@ describe('tiles (FR-015)', () => {
 
   it('shows the best Content & how many there are', async () => {
     const tile = await tileWith([content('bafyBest', 'image/png'), content('bafyNext', 'image/png')])
-    expect(tile.querySelector('img')!.getAttribute('src')).toContain('bafyBest')
+    expect(tile.querySelector('img')!.dataset.src).toContain('bafyBest')
     expect(tile.querySelector('.choices')!.textContent).toBe('2')
+  })
+
+  it.each(['icons', 'table'])('shows a picture’s placeholder until it loads, lazily, in the %s layout (022 FR-001)', async (layout) => {
+    settings.detailsView = layout as 'icons' | 'table'
+    // Its picture never arrives.
+    vi.spyOn(HTMLImageElement.prototype, 'decode').mockImplementation(() => new Promise(() => {}))
+    listing.mockImplementationOnce(() => Object.assign(
+      Promise.resolve({
+        layers: [1], own: 1,
+        contents: [],
+        children: [{ name: 'hat', ids: [2], parents: [1], contents: [content('bafyLate', 'image/png')], container: false, childCount: 0 }],
+      }),
+      { refresh },
+    ))
+    await render(FileBrowser, { props: { path: ['a'] } })
+    const img = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLImageElement>('nav.details li img, nav.details tbody tr img')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(img.getAttribute('src')).toBe(Placeholder)
+    expect(img.dataset.image).toBe('loading')
+    expect(img.dataset.src).toContain('bafyLate')
+    expect(img.getAttribute('loading')).toBe('lazy')
   })
 
   it('shows no count for a single Content', async () => {
@@ -176,12 +202,18 @@ describe('tiles (FR-015)', () => {
     expect(tile.querySelector('.choices')).toBeNull()
   })
 
-  it('keeps a file’s broken image broken, with no fallback (019 R4)', async () => {
-    const tile = await tileWith([content('bafyBroken', 'image/png')])
-    const img = tile.querySelector('img')!
-    const src = img.getAttribute('src')
-    img.dispatchEvent(new Event('error'))
-    expect(img.getAttribute('src')).toBe(src)
+  it('shows a file’s failed picture as broken, with no fallback (019 R4, 022 FR-003)', async () => {
+    const { ipfsURLPattern } = settings
+    settings.ipfsURLPattern = 'http://127.0.0.9/ipfs/{cid}{path}'
+    try {
+      const tile = await tileWith([content('bafyBroken', 'image/png')])
+      const img = tile.querySelector('img')!
+      await vi.waitFor(() => expect(img.dataset.image).toBe('broken'))
+      expect(img.getAttribute('src')).toBe(Broken)
+      expect(img.dataset.src).toContain('bafyBroken')
+    } finally {
+      settings.ipfsURLPattern = ipfsURLPattern
+    }
   })
 
   it('displays a Spot’s best Content only (FR-015)', async () => {
@@ -195,11 +227,11 @@ describe('tiles (FR-015)', () => {
     ))
     await render(FileBrowser, { props: { path: ['a'] } })
     const shown = await vi.waitFor(() => {
-      const found = [...document.querySelectorAll('#media img')]
+      const found = [...document.querySelectorAll<HTMLImageElement>('#media img')]
       expect(found).toHaveLength(1)
       return found
     })
-    expect(shown[0].getAttribute('src')).toContain('bafyFirst')
+    expect(shown[0].dataset.src).toContain('bafyFirst')
     expect(document.querySelector('.alternatives')).toBeNull()
   })
 
@@ -208,12 +240,67 @@ describe('tiles (FR-015)', () => {
     const img = tile.querySelector('img')!
     expect(img.getAttribute('alt')).toBe('🌏')
     expect(img.getAttribute('src')).not.toContain('bafy')
+    expect(img.dataset.image).toBeUndefined()
   })
 
   it('shows a folder’s icon on a Spot with no Contents, as the table does', async () => {
     const tile = await tileWith([])
     expect(tile.querySelector('img')!.getAttribute('alt')).toBe('📁')
     expect(tile.querySelector('aside')).toBeNull()
+  })
+})
+
+describe('while its picture loads (022 US3)', () => {
+  const loadingTile = async (layout: 'icons' | 'table') => {
+    settings.detailsView = layout
+    // Its picture never arrives.
+    vi.spyOn(HTMLImageElement.prototype, 'decode').mockImplementation(() => new Promise(() => {}))
+    listing.mockImplementationOnce(() => Object.assign(
+      Promise.resolve<Listing>({
+        layers: [1], own: 1,
+        contents: [],
+        children: [{
+          name: 'hat', ids: [2], parents: [1], container: false, childCount: 0,
+          contents: [{ id: 5, uuid: 'hat', cid: 'bafyHat', type: 'image/png', size: 1, spot: 2, versions: 1 }],
+        }],
+      }),
+      { refresh },
+    ))
+    await render(FileBrowser, { props: { path: ['a'], me: '0xme' } })
+    const entry = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLElement>('nav.details li, nav.details tbody tr')
+      expect(found?.querySelector('img')?.dataset.image).toBe('loading')
+      return found!
+    })
+    return { entry, img: entry.querySelector('img')! }
+  }
+
+  it.each(['icons', 'table'] as const)('keeps its name as its alternative text in the %s layout (FR-006)', async (layout) => {
+    const { img } = await loadingTile(layout)
+    expect(img.alt).toBe('hat')
+  })
+
+  it('drags as the Spot it is (FR-006)', async () => {
+    const { img } = await loadingTile('icons')
+    expect(img.getAttribute('draggable')).toBe('true')
+    const { kind, id, from } = img.dataset
+    expect({ kind, id, from }).toEqual({ kind: 'spot', id: '2', from: '1' })
+  })
+
+  it('opens its menu (FR-006)', async () => {
+    const { entry } = await loadingTile('icons')
+    entry.dispatchEvent(new MouseEvent('contextmenu', {
+      ctrlKey: true, bubbles: true, cancelable: true, clientX: 5, clientY: 5,
+    }))
+    const menu = document.querySelector<HTMLElement>('menu.context')!
+    await vi.waitFor(() => expect(menu.matches(':popover-open')).toBe(true))
+    expect([...menu.querySelectorAll('button')].some((button) => button.textContent?.includes('Rename “hat”'))).toBe(true)
+  })
+
+  it('opens on a click (FR-006)', async () => {
+    const { entry } = await loadingTile('icons')
+    entry.querySelector<HTMLAnchorElement>('a')!.click()
+    await vi.waitFor(() => expect(listing).toHaveBeenCalledWith({ path: ['a', 'hat'] }))
   })
 })
 
@@ -604,7 +691,7 @@ describe('the table view (FR-016)', () => {
     const rows = [...table.querySelectorAll('table.entries tbody tr')]
     expect(rows.map((row) => [...row.querySelectorAll('td')].slice(1).map(({ textContent }) => textContent)))
     .toEqual([['docs', 'folder', '0', '12', ''], ['hat', 'image/svg+xml', '2', '0', '1.5 KiB']])
-    expect(rows[1].querySelector('img')!.getAttribute('src')).toContain('bafyHat')
+    expect(rows[1].querySelector('img')!.dataset.src).toContain('bafyHat')
     expect(rows.map((row) => row.getAttribute('data-kind'))).toEqual(['spot', 'spot'])
   })
 
@@ -671,7 +758,7 @@ describe('the table view (FR-016)', () => {
     settings.detailsView = 'table'
     await render(FileBrowser, { props: { path: ['a', 'hat'] } })
     await vi.waitFor(() => expect(document.querySelector('[data-screen="B"]')).not.toBeNull())
-    expect(document.querySelector('[data-screen="B"] img')!.getAttribute('src')).toContain('bafyHat')
+    expect(document.querySelector<HTMLImageElement>('[data-screen="B"] img')!.dataset.src).toContain('bafyHat')
     expect(document.querySelector('.alternatives')).toBeNull()
     expect(document.querySelector('table.entries')).toBeNull()
   })
@@ -811,7 +898,7 @@ describe('the own-Contents entry (US1)', () => {
     const link = own.querySelector('a')!
     expect(link.getAttribute('title')).toBe('Its own Contents')
     expect(link.getAttribute('aria-label')).toBe('Its own Contents')
-    expect(own.querySelector('img')!.getAttribute('src')).toContain('bafya1')
+    expect(own.querySelector('img')!.dataset.src).toContain('bafya1')
     expect(own.querySelector('b.choices')!.textContent).toBe('2')
   })
 
@@ -858,7 +945,8 @@ describe('the own-Contents entry (US1)', () => {
       expect(others).toEqual([])
       expect(source.tagName).toBe(layout === 'table' ? 'TR' : 'IMG')
       expect(source.getAttribute('draggable')).toBe('true')
-      expect({ ...(source as HTMLElement).dataset }).toEqual({ kind: 'content', id: 'a1', from: '7' })
+      const { kind, id, from } = (source as HTMLElement).dataset
+      expect({ kind, id, from }).toEqual({ kind: 'content', id: 'a1', from: '7' })
     },
   )
 
@@ -897,8 +985,9 @@ describe('the own-Contents entry (US1)', () => {
   it('shows the icon of a best Content that can’t be shown inline', async () => {
     await show({ ...art, contents: [picture('p1', { type: 'application/pdf' })] })
     await vi.waitFor(() => expect(names()[0]).toBe('⨷'))
-    const img = document.querySelector('.own img')!
+    const img = document.querySelector<HTMLImageElement>('.own img')!
     expect(img.getAttribute('src')).not.toContain('bafyp1')
+    expect(img.dataset.image).toBeUndefined()
     expect(img.getAttribute('alt')).toBe('🗐')
   })
 
@@ -919,7 +1008,7 @@ describe('the own-Contents entry (US1)', () => {
       await show(art)
       ;(await ownLink()).click()
       await vi.waitFor(() => expect(screen()).toBe('B'))
-      expect(document.querySelector('[data-screen="B"] img')!.getAttribute('src')).toContain('bafya1')
+      expect(document.querySelector<HTMLImageElement>('[data-screen="B"] img')!.dataset.src).toContain('bafya1')
       expect(listing.mock.calls.every(([where]) => where!.path.join('/') === 'art')).toBe(true)
     })
 
@@ -1053,7 +1142,7 @@ describe('landing screens (US1)', () => {
       await render(FileBrowser, { props: { path: ['image'] } })
       await open('hat')
       await vi.waitFor(() => expect(screen()).toBe('B'))
-      expect(document.querySelector('[data-screen="B"] img')!.getAttribute('src')).toContain('bafyh1')
+      expect(document.querySelector<HTMLImageElement>('[data-screen="B"] img')!.dataset.src).toContain('bafyh1')
       expect(document.querySelectorAll('[data-screen="B"] img')).toHaveLength(1)
     },
   )
@@ -1151,13 +1240,13 @@ describe('Contents & one Content (US2)', () => {
     ;(await link('[data-screen="B"] a')).click()
     await vi.waitFor(() => expect(rows()).toHaveLength(3))
     expect(screen()).toBe('C')
-    expect(rows().map((row) => row.querySelector('img')!.getAttribute('src')))
+    expect(rows().map((row) => row.querySelector('img')!.dataset.src))
     .toEqual([expect.stringContaining('bafyc1'), expect.stringContaining('bafyc2'), expect.stringContaining('bafyc3')])
     expect([...document.querySelectorAll('[data-screen="C"] .choices th')].map(({ textContent }) => textContent))
     .toContain('Versions')
     rows()[2].querySelector('a')!.click()
     await vi.waitFor(() => expect(screen()).toBe('D'))
-    expect(document.querySelector('[data-screen="D"] img')!.getAttribute('src')).toContain('bafyc3')
+    expect(document.querySelector<HTMLImageElement>('[data-screen="D"] img')!.dataset.src).toContain('bafyc3')
     ;(await link('[data-screen="D"] a')).click()
     await vi.waitFor(() => expect(screen()).toBe('C'))
   })
@@ -1165,11 +1254,11 @@ describe('Contents & one Content (US2)', () => {
   it('shows the newest version of the best Content on B (FR-005)', async () => {
     await at(three)
     const shown = await vi.waitFor(() => {
-      const found = document.querySelector('[data-screen="B"] img')
+      const found = document.querySelector<HTMLImageElement>('[data-screen="B"] img')
       expect(found).not.toBeNull()
       return found!
     })
-    expect(shown.getAttribute('src')).toContain('bafyc1')
+    expect(shown.dataset.src).toContain('bafyc1')
   })
 
   it('links each step to its address, so it can open in a new tab (FR-019)', async () => {
@@ -1239,7 +1328,7 @@ describe('Contents & one Content (US2)', () => {
     listing.mockImplementation(() => listed as never)
     vi.mocked(ranking).mockImplementation((() => ranked) as never)
     await render(FileBrowser, { props: { path: ['a', 'hat'], view: { screen: 'contents' } } })
-    const cids = () => rows().map((row) => row.querySelector('img')?.getAttribute('src') ?? '')
+    const cids = () => rows().map((row) => row.querySelector('img')?.dataset.src ?? '')
     await vi.waitFor(() => expect(cids()).toHaveLength(3))
     held = [three[2], three[0], three[1], file('c4')]
     await Promise.all([listed.refresh(), ranked.refresh()])
@@ -1288,7 +1377,7 @@ describe('versions (US4)', () => {
   it('shows an older version on D, marked, & goes back to E from it (E → D → E)', async () => {
     rows()[1].querySelector('a')!.click()
     await vi.waitFor(() => expect(screen()).toBe('D'))
-    expect(shown()!.getAttribute('src')).toContain('bafyOld')
+    expect(shown()!.dataset.src).toContain('bafyOld')
     expect(document.querySelector('[data-screen="D"] .older')).not.toBeNull()
     const back = document.querySelector<HTMLAnchorElement>('[data-screen="D"] a')!
     expect(back.getAttribute('href')).toMatch(/\/a\/hat\/\?versions=c1$/)
@@ -1300,7 +1389,7 @@ describe('versions (US4)', () => {
   it('shows the current version on D unmarked, still going back to E', async () => {
     rows()[0].querySelector('a')!.click()
     await vi.waitFor(() => expect(screen()).toBe('D'))
-    expect(shown()!.getAttribute('src')).toContain('bafyc1')
+    expect(shown()!.dataset.src).toContain('bafyc1')
     expect(document.querySelector('[data-screen="D"] .older')).toBeNull()
     document.querySelector<HTMLAnchorElement>('[data-screen="D"] a')!.click()
     await vi.waitFor(() => expect(screen()).toBe('E'))
@@ -1507,7 +1596,7 @@ describe('the item menu reaches C & E (US3)', () => {
     }
     await act(async () => (await row()).click())
     await vi.waitFor(() => expect(screen()).toBe('D'))
-    expect(document.querySelector('[data-screen="D"] img')!.getAttribute('src')).toContain('bafyh2')
+    expect(document.querySelector<HTMLImageElement>('[data-screen="D"] img')!.dataset.src).toContain('bafyh2')
     expect(actions).toBe(3)
 
     actions = 0
@@ -1776,24 +1865,20 @@ describe('a script’s entries (017 US1)', () => {
 
   it.each(['icons', 'table'])('pictures an entry by the picture endpoint, lazily, in the %s layout (019 FR-007)', async (layout) => {
     settings.detailsView = layout as 'icons' | 'table'
-    // The endpoint isn’t served here, so its failure mustn’t swap the picture first.
-    const held = (evt: Event) => evt.stopImmediatePropagation()
-    document.addEventListener('error', held, true)
-    try {
-      const { img } = await entryAt(['people', 'users'], ADDRESS)
-      expect(decodeURI(new URL(img.src).pathname)).toBe(`/api/picture/people/users/${ADDRESS}`)
-      expect(img.getAttribute('loading')).toBe('lazy')
-    } finally {
-      document.removeEventListener('error', held, true)
-    }
+    const { img } = await entryAt(['people', 'users'], ADDRESS)
+    expect(decodeURI(new URL(img.dataset.src!, location.href).pathname)).toBe(`/api/picture/people/users/${ADDRESS}`)
+    expect(img.getAttribute('loading')).toBe('lazy')
   })
 
-  it('falls back to the folder icon once when an entry’s picture fails (019 R4)', async () => {
+  it('falls back to the folder icon when an entry’s picture fails, then to broken once (019 R4, 022 FR-004)', async () => {
     const { img } = await entryAt(['people', 'users'], ADDRESS)
-    img.dispatchEvent(new Event('error'))
+    await vi.waitFor(() => expect(img.dataset.image).toBe('fallback'))
     expect(img.getAttribute('src')).toBe(Folder)
     img.dispatchEvent(new Event('error'))
-    expect(img.getAttribute('src')).toBe(Folder)
+    expect(img.dataset.image).toBe('broken')
+    expect(img.getAttribute('src')).toBe(Broken)
+    img.dispatchEvent(new Event('error'))
+    expect(img.getAttribute('src')).toBe(Broken)
   })
 })
 
@@ -1820,31 +1905,25 @@ describe('a users list', () => {
     const list = { name: 'users', ids: [5], parents: [1], contents: [], container: true, childCount: 0, script: 'users' }
     const row = await at([], [list])
     expect(row.querySelector('img')!.getAttribute('src')).toBe(People)
+    expect(row.querySelector('img')!.dataset.image).toBeUndefined()
     expect(row.querySelector('[draggable="true"]') ?? row.getAttribute('draggable')).toBeTruthy()
     expect(opened(row)).toBe(true)
   })
 
   it('lists users who can’t be moved or renamed, each with their picture', async () => {
     const person = { name: ADDRESS, ids: [], parents: [], contents: [], container: true, childCount: 0, by: 'users' }
-    const held = (evt: Event) => evt.stopImmediatePropagation()
-    document.addEventListener('error', held, true)
-    try {
-      const row = await at(['people', 'all'], [person], { script: 'users' })
-      const link = row.querySelector<HTMLAnchorElement>('a')!
-      expect(link.title).toBe(ADDRESS)
-      expect(new URL(link.href).pathname).toBe(`/people/all/${ADDRESS}/`)
-      expect(new URL(row.querySelector('img')!.src).pathname).toBe(`/api/picture/users/${ADDRESS}`)
-      expect(row.querySelector('[draggable="true"]')).toBeNull()
-    } finally {
-      document.removeEventListener('error', held, true)
-    }
+    const row = await at(['people', 'all'], [person], { script: 'users' })
+    const link = row.querySelector<HTMLAnchorElement>('a')!
+    expect(link.title).toBe(ADDRESS)
+    expect(new URL(link.href).pathname).toBe(`/people/all/${ADDRESS}/`)
+    expect(new URL(row.querySelector('img')!.dataset.src!, location.href).pathname).toBe(`/api/picture/users/${ADDRESS}`)
+    expect(row.querySelector('[draggable="true"]')).toBeNull()
   })
 })
 
 describe('a users list’s devices', () => {
   const ADDRESS = `0xabc${'1'.repeat(37)}`
   const DEVICE = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
-  const held = (evt: Event) => evt.stopImmediatePropagation()
   /** The row of the one entry, `name`, a users list at /people/all lists. */
   const rowOf = async (name: string, layout: 'icons' | 'table') => {
     settings.detailsView = layout
@@ -1864,11 +1943,6 @@ describe('a users list’s devices', () => {
 
   beforeEach(() => {
     goto.mockClear()
-    document.addEventListener('error', held, true)
-  })
-
-  afterEach(() => {
-    document.removeEventListener('error', held, true)
   })
 
   it.each<'icons' | 'table'>(['icons', 'table'])('titles each by its query, shows its address over its device, & links it to the root of that device’s tree, in the %s layout', async (layout) => {
@@ -1880,7 +1954,7 @@ describe('a users list’s devices', () => {
     expect(shown.textContent!.trim()).toBe('0xabC1…1111\n0190a…-…a5b')
     expect(shown.innerText.split('\n')).toEqual(['0xabC1…1111', '0190a…-…a5b'])
     expect(addressOf(link)).toBe(`/${name}`)
-    expect(new URL(row.querySelector('img')!.src).pathname).toBe(`/api/picture/users/${encodeURIComponent(name)}`)
+    expect(new URL(row.querySelector('img')!.dataset.src!, location.href).pathname).toBe(`/api/picture/users/${encodeURIComponent(name)}`)
     link.click()
     expect(goto).toHaveBeenCalledWith(`/${name}`)
   })

@@ -46,6 +46,7 @@ describe('the wallet picker (US1, R13)', () => {
     expect(buttons().map((button) => button.querySelector('img')?.getAttribute('src'))).toEqual([
       'data:image/svg+xml,a', 'data:image/svg+xml,b',
     ])
+    expect(buttons().map((button) => button.querySelector('img')?.dataset.image)).toEqual([undefined, undefined])
     expect(buttons()[0].querySelector('img')?.getAttribute('alt')).toBe('')
     buttons()[1].click()
     expect((await connecting)?.id).toBe('io.b')

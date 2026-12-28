@@ -111,6 +111,36 @@ describe('which side of a Spot the breadcrumbs show', () => {
     listed({ layers: [1], own: 1, contents: [], children: [] })
   })
 
+  it('keeps a picture’s name & drag while it loads & once it’s broken (022 FR-006)', async () => {
+    const { ipfsURLPattern } = settings
+    settings.ipfsURLPattern = 'http://127.0.0.9/ipfs/{cid}{path}'
+    const decode = HTMLImageElement.prototype.decode
+    const { promise: gate, resolve: open } = Promise.withResolvers<void>()
+    vi.spyOn(HTMLImageElement.prototype, 'decode').mockImplementation(function(this: HTMLImageElement) {
+      return gate.then(() => decode.call(this))
+    })
+    try {
+      listed({ layers: [1], own: 1, contents: [picture('bafyHat')], children: [] })
+      await render(FileView, { props: { path: ['a', 'hat'], me: null } })
+      const img = await vi.waitFor(() => {
+        const found = document.querySelector<HTMLImageElement>('#media img')
+        expect(found?.dataset.image).toBe('loading')
+        return found!
+      })
+      const kept = () => ({
+        alt: img.alt, draggable: img.getAttribute('draggable'), kind: img.dataset.kind, id: img.dataset.id,
+      })
+      const loading = kept()
+      expect(loading).toEqual({ alt: 'hat', draggable: 'true', kind: 'content', id: 'bafyHat' })
+      open()
+      await vi.waitFor(() => expect(img.dataset.image).toBe('broken'))
+      expect(kept()).toEqual(loading)
+    } finally {
+      vi.mocked(HTMLImageElement.prototype.decode).mockRestore()
+      settings.ipfsURLPattern = ipfsURLPattern
+    }
+  })
+
   it('marks no side of a Spot that has no Contents', async () => {
     await render(FileView, { props: { path: ['a'], me: null } })
     await vi.waitFor(() => expect(name()).toBe('a/'))
@@ -125,7 +155,9 @@ describe('which side of a Spot the breadcrumbs show', () => {
     expect(lastCrumb().classList.contains('contents')).toBe(true)
     expect(facet()!.tagName).toBe('SPAN')
     expect(facet()!.title).toBe('Showing the Content of “hat”')
-    expect(document.querySelector('#media img')).not.toBeNull()
+    const img = document.querySelector<HTMLImageElement>('#media img')!
+    expect(img.dataset.src).toContain('bafyHat')
+    expect(img.dataset.image).toBeDefined()
   })
 
   it('shows what a Spot CONTAINS by default, & offers its Contents', async () => {
@@ -227,24 +259,27 @@ describe('a published FileView (US2)', () => {
       const listed: Listing = { layers: [1], own: 1, contents: where?.path.length === 0 ? [face] : [], children: [] }
       return Object.assign(Promise.resolve(listed), { refresh: vi.fn(), current: listed })
     })
-    // Nothing serves these pictures here: their failures are held back until one is sent.
-    const held = (evt: Event) => evt.stopImmediatePropagation()
-    document.addEventListener('error', held, true)
+    // The user’s own picture never arrives, so it stays loading.
+    const decode = HTMLImageElement.prototype.decode
+    vi.spyOn(HTMLImageElement.prototype, 'decode').mockImplementation(function(this: HTMLImageElement) {
+      return /bafyface/i.test(this.src) ? new Promise(() => {}) : decode.call(this)
+    })
     try {
       await shown(`0x${'c3'.repeat(20)}`)
       const [own, theirs] = links().map((link) => link.querySelector('img')!)
-      await vi.waitFor(() => expect(own.getAttribute('src')).toContain('bafyFace'))
+      await vi.waitFor(() => expect(own.dataset.src).toContain('bafyFace'))
       expect(listing).toHaveBeenCalledWith({ path: [] })
       expect(own.classList.contains('picture')).toBe(true)
       const asked = `?author=${author}&device=${device}`
-      expect(new URL(theirs.src).pathname).toBe(`/api/picture/users/${encodeURIComponent(asked)}`)
-      document.removeEventListener('error', held, true)
-      // The author has published no picture: their root falls back to a root’s icon.
-      theirs.dispatchEvent(new Event('error'))
-      expect(theirs.classList.contains('picture')).toBe(false)
+      expect(new URL(theirs.dataset.src!, location.href).pathname).toBe(`/api/picture/users/${encodeURIComponent(asked)}`)
+      // The author has published no picture: their root falls back to a root’s icon, drawn square.
+      await vi.waitFor(() => expect(theirs.dataset.image).toBe('fallback'))
       expect(theirs.getAttribute('src')).toContain('root')
+      expect(getComputedStyle(theirs).borderRadius).toBe('0px')
+      expect(own.dataset.image).toBe('loading')
+      expect(getComputedStyle(own).borderRadius).toBe('50%')
     } finally {
-      document.removeEventListener('error', held, true)
+      vi.mocked(HTMLImageElement.prototype.decode).mockRestore()
       listing.mockImplementation(before)
     }
   })

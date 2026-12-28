@@ -2,6 +2,7 @@
   import spinner from '#assets/spinner.svg'
   import type { appLink } from '#lib/wallet/registry.js'
   import { wallet } from '#lib/wallet/wallet.svelte.js'
+  import { placeheld } from '#lib/placeheld.js'
 
   let dialog = $state<HTMLDialogElement>()
   // `close` fires late, so it ends the pick it was shown for, not whichever is current.
@@ -73,7 +74,7 @@
       {:else if pairing.apps !== 'failed' && linkTo}
         <ul>
           {#each pairing.apps as app (app.id)}
-            <li><a class="choice" href={linkTo(app, pairing.uri)}><img src={app.icon} alt=""/>{app.name}</a></li>
+            <li><a class="choice" href={linkTo(app, pairing.uri)}><img {@attach placeheld(app.icon)} alt=""/>{app.name}</a></li>
           {/each}
         </ul>
       {/if}

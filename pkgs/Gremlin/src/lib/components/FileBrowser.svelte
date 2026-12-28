@@ -24,6 +24,7 @@
   import { partsOf } from '#lib/search.js'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
   import { shortened } from '#lib/names.js'
+  import { placeheld } from '#lib/placeheld.js'
   import Folder from '#assets/folder.svg?url'
   import People from '#assets/users.svg?url'
   import {
@@ -234,11 +235,12 @@
     const best = contents.at(0)
     const type = best?.type as KnownTypes
     const { icon, glyph, displayable } = iconFor(type)
-    const inline = displayable && best != null
+    const inline = displayable === true && best != null
     return {
       best,
       type,
       src: inline ? (icon ?? toHTTP({ cid: best.cid })) : icon,
+      remote: inline && icon == null,
       alt: inline ? name : glyph,
       size: best?.size ?? null,
       choices: contents.length,
@@ -261,7 +263,7 @@
     }
     return {
       ...face,
-      ...(script && !best ? { src: People } : {}),
+      ...(script && !best ? { src: People, remote: false } : {}),
       key: name,
       own: false,
       name,
@@ -325,7 +327,7 @@
 
   /** An entry a script computes: inert, & opened by its name, or at the root of the tree it names. */
   function entryTile({ name, contents, by }: Entry & { by?: string }): Shown {
-    const { type, size, choices, src } = faceOf(contents ?? [], name)
+    const { type, size, choices, src, remote } = faceOf(contents ?? [], name)
     const at = [...path, name]
     const tree = treeOf(name)
     const href = tree ? addressOf(SPOTS, [], tree) : addressOf(SPOTS, at)
@@ -348,16 +350,12 @@
       moves: false,
       fixed: true,
       src: contents ? src : pictureURL(by ? [by, name] : at),
+      remote: contents ? remote : true,
       alt: name,
+      // Only computed entries fall back, so a file’s broken picture still looks broken.
       fallback: Folder,
       nests: false,
     }
-  }
-
-  // Only computed entries fall back, so a file’s broken image still looks broken.
-  const fallBack = (fallback: string | null) => (evt: Event) => {
-    const img = evt.currentTarget as HTMLImageElement
-    if(fallback && img.getAttribute('src') !== fallback) img.src = fallback
   }
 
   /** What dragging an entry moves: a Spot, or a Content, from `from`. */
@@ -526,7 +524,7 @@
             <tbody>
               {#each tiles as {
                 key, own, name, label, at, href, go, menu, drag, choices, childCount, size,
-                src, alt, type, moved, named, moves, fixed, fallback, nests,
+                src, remote, alt, type, moved, named, moves, fixed, fallback, nests,
               } (key)}
                 {@const { target } = fixed ? { target: inert } : dropGenerator({
                   path: () => at,
@@ -557,7 +555,12 @@
                       onclick={navigateOnClick({ target: at, set: go, ...(menu ? { menu } : {}) })}
                     >
                       {#if src}
-                        <img {src} {alt} draggable="false" loading="lazy" onerror={fallBack(fallback)}/>
+                        <img
+                          {@attach placeheld(src, { remote, ...(fallback ? { fallback } : {}) })}
+                          {alt}
+                          draggable="false"
+                          loading="lazy"
+                        />
                       {:else}
                         <span>{alt}</span>
                       {/if}
@@ -586,7 +589,7 @@
     {:else}
       <ul data-screen="A">
         {#each tiles as {
-          key, own, name, label, at, href, go, menu, drag, choices, src, alt, moved, named, moves, fixed, fallback, nests,
+          key, own, name, label, at, href, go, menu, drag, choices, src, remote, alt, moved, named, moves, fixed, fallback, nests,
         } (key)}
           {@const { target } = fixed ? { target: inert } : dropGenerator({
             path: () => at,
@@ -608,7 +611,7 @@
               onclick={navigateOnClick({ target: at, set: go, ...(menu ? { menu } : {}) })}
             >
               <img
-                {src}
+                {@attach src && placeheld(src, { remote, ...(fallback ? { fallback } : {}) })}
                 {alt}
                 use:dragAs={drag}
                 data-kind={drag?.kind}
@@ -616,7 +619,6 @@
                 data-from={drag?.from}
                 draggable={drag ? 'true' : 'false'}
                 loading="lazy"
-                onerror={fallBack(fallback)}
               />
               <span class="resource">{name}</span>
               {#if choices > 1}

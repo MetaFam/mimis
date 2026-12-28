@@ -11,6 +11,7 @@
     CONTENTS, SPOTS, queryOf, screenOf, type View,
   } from '#lib/views.js'
   import root from '#assets/root.svg'
+  import { placeheld } from '#lib/placeheld.js'
 
   let {
     path = $bindable([]),
@@ -69,13 +70,6 @@
       author: foreign, ...(published?.device ? { device: published.device } : {}),
     })}`)}`,
   }))
-  /** A root with no picture to show shows the tree it’s the root of. */
-  const rootInstead = (evt: Event) => {
-    const img = evt.currentTarget as HTMLImageElement
-    img.classList.remove('picture')
-    if(img.getAttribute('src') !== root) img.src = root
-  }
-
   const theContents = (count: number, name: string) => (
     `${count === 1 ? 'the Content' : `the ${count} Contents`} of “${name}”`
   )
@@ -91,7 +85,11 @@
     -->
     <li class="own">
       <a href={resolve('')} title={address ? `Your root: ${address}` : 'Your root'}>
-        <img src={ownPicture ?? root} class:picture={ownPicture} alt="🪾" onerror={rootInstead}/>
+        <img
+          {@attach placeheld(ownPicture ?? root, { remote: ownPicture != null, fallback: root })}
+          class:picture={ownPicture}
+          alt="🪾"
+        />
       </a>
     </li>
   {/if}
@@ -129,10 +127,9 @@
         {#if idx === 0}
           {@const picture = foreign ? foreignPicture : ownPicture}
           <img
-            src={picture ?? root}
+            {@attach placeheld(picture ?? root, { remote: picture != null, fallback: root })}
             class:picture
             alt="🪾"
-            onerror={rootInstead}
           />
           {#if foreign}
             <!-- Whose root it is, so it’s told from the user’s own. -->
@@ -195,7 +192,7 @@
       height: 1.5em;
     }
 
-    img.picture {
+    img.picture:not([data-image="fallback"]) {
       width: 1.5em;
       object-fit: cover;
       border-radius: 50%;
