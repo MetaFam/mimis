@@ -1791,6 +1791,25 @@ describe('a conglomeration (US6)', () => {
     expect(document.querySelectorAll('[draggable="true"]')).toHaveLength(0)
     expect(document.querySelector('menu.context')).toBeNull()
   })
+
+  it('shows a users list’s entries as a listing does, each with its picture', async () => {
+    settings.detailsView = 'icons'
+    const address = `0xabc${'1'.repeat(37)}`
+    const name = `?author=${address}&device=${DEVICE}`
+    const person = { name, ids: [], parents: [], contents: [], container: true, childCount: 0, by: 'users', devices: [] }
+    await showPublished({ result: conglomeration({ script: 'users', children: [person] }), path: ['people'], device: null })
+    const tile = await vi.waitFor(() => {
+      const tile = document.querySelector<HTMLElement>('nav.details ul[data-screen="A"] > li')
+      expect(tile).not.toBeNull()
+      return tile!
+    })
+    expect(document.querySelector('.conglomeration')).toBeNull()
+    expect(tile.querySelector('.resource')!.textContent!.trim()).toBe('0xabC1…1111\n0190a…-…a5b')
+    const link = new URL(tile.querySelector<HTMLAnchorElement>('a')!.href)
+    expect(`${link.pathname}${link.search}`).toBe(`/${name}`)
+    expect(new URL(tile.querySelector('img')!.dataset.src!, location.href).pathname)
+    .toBe(`/api/picture/users/${encodeURIComponent(name)}`)
+  })
 })
 
 describe('a script’s entries (017 US1)', () => {

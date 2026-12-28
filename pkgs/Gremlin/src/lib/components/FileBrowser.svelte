@@ -384,6 +384,11 @@
       {@render missing(result)}
     {:else if 'entries' in result}
       {@render entries(result)}
+    {:else if 'conglomeration' in result && result.script}
+      <!-- A script computes the same entries in every device’s tree, so they’re shown as a listing’s are. -->
+      {@render viewButtons()}
+      {@render arranged(result.children.map(({ name, by }) => entryTile({ name, ...(by ? { by } : {}) })))}
+      {@render elsewhere(result.mounts, result.unresolved)}
     {:else if 'conglomeration' in result}
       {@render conglomeration(result)}
     {:else}
