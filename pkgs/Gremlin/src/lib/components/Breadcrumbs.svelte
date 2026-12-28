@@ -4,7 +4,9 @@
   import { listing, type Listing } from '#lib/remotes/listing.remote.js'
   import { published as readPublished } from '#lib/remotes/published.remote.js'
   import { hrefOf, type Reference } from '#lib/links.js'
-  import { dropGenerator, navigateOnClick, toHTTP } from '#lib'
+  import { navigateOnClick } from '#lib/clicks.js'
+  import { dropGenerator } from '#lib/drops.js'
+  import { toHTTP } from '#lib/gateway.js'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
   import { USERS, shortened } from '#lib/names.js'
   import {

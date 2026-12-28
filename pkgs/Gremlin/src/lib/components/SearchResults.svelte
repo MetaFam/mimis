@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
-  import { navigateOnClick, toHTTP } from '#lib'
+  import { navigateOnClick } from '#lib/clicks.js'
+  import { toHTTP } from '#lib/gateway.js'
   import { hrefOf } from '#lib/links.js'
   import { searchSpots } from '#lib/remotes/searchSpots.remote.js'
   import { PAGE_SIZE, partsOf } from '#lib/search.js'

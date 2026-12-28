@@ -5,7 +5,8 @@
 <script lang="ts">
   import type { Action } from 'svelte/action'
   import { fromAction } from 'svelte/attachments'
-  import { dropGenerator, menuOn, navigateOnClick } from '#lib'
+  import { menuOn, navigateOnClick } from '#lib/clicks.js'
+  import { dropGenerator } from '#lib/drops.js'
   import { placeheld } from '#lib/placeheld.js'
   import settings from '#lib/settings.svelte.js'
   import { sizeOf } from '#lib/size.js'

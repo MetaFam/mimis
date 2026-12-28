@@ -27,7 +27,7 @@ vi.mock('#lib/remotes/spotId.remote.js', () => ({ spotId }))
 vi.mock('#lib/remotes/listing.remote.js', () => ({ listing }))
 vi.mock('#lib/ipfs.js', () => ({ addFiles }))
 
-const { dropGenerator } = await import('#lib')
+const { dropGenerator } = await import('#lib/drops.js')
 const { default: uploads, dismiss, stop } = await import('#lib/uploads.svelte.js')
 
 afterEach(() => {

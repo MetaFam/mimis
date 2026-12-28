@@ -10,13 +10,9 @@ const { addFilesRemote, kuboUpload } = vi.hoisted(() => ({
 }))
 
 vi.mock('#lib/remotes/addFiles.remote.js', () => ({ addFiles: addFilesRemote }))
-vi.mock('#lib/remotes/moveSpot.remote.js', () => ({ moveSpot: vi.fn() }))
-vi.mock('#lib/remotes/moveContent.remote.js', () => ({ moveContent: vi.fn() }))
-vi.mock('#lib/remotes/listing.remote.js', () => ({ listing: vi.fn() }))
-vi.mock('#lib/remotes/spotId.remote.js', () => ({ spotId: vi.fn() }))
 vi.mock('#lib/ipfs.js', () => ({ addFiles: vi.fn(), kuboUpload }))
 
-const { walk, filter } = await import('#lib')
+const { walk, filter } = await import('#lib/tree.js')
 const { fileTreeToCIDTree } = await import('#lib/fileTree2CIDTree.js')
 const { cidTreeToJanus } = await import('#lib/cidTree2Janus.js')
 

@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation'
 import { resolve } from '$app/paths'
-import { toHTTP, type Placement } from '#lib'
+import type { Placement } from '#lib/drops.js'
+import { toHTTP } from '#lib/gateway.js'
 import Folder from '#assets/folder.svg?url'
 import People from '#assets/users.svg?url'
 import { addressOf } from '#lib/address.js'

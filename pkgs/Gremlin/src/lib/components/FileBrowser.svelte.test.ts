@@ -98,8 +98,8 @@ vi.mock('#lib/remotes/versions.remote.js', () => ({
   ])),
 }))
 // Records each drop target’s options, so their placements can be asked.
-vi.mock('#lib', async (original) => {
-  const lib = await original<typeof import('#lib')>()
+vi.mock('#lib/drops.js', async (original) => {
+  const lib = await original<typeof import('#lib/drops.js')>()
   return {
     ...lib,
     dropGenerator: (options: Parameters<typeof lib.dropGenerator>[0]) => {

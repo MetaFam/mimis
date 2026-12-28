@@ -1,6 +1,6 @@
 import { kuboUpload } from '#lib/ipfs.js'
 import settings from '#lib/settings.svelte.js'
-import { isDirNode, walk } from '#lib'
+import { isDirNode, walk } from '#lib/tree.js'
 import type { Node } from '../types'
 
 export type CIDNode = (

@@ -7,7 +7,7 @@
   import EntryMenu from './EntryMenu.svelte'
   import SearchResults from './SearchResults.svelte'
   import VersionsTable from './VersionsTable.svelte'
-  import { dropGenerator } from '#lib'
+  import { dropGenerator } from '#lib/drops.js'
   import { addressOf } from '#lib/address.js'
   import type { Reference } from '#lib/links.js'
   import { listing, type Content, type Listing } from '#lib/remotes/listing.remote.js'

@@ -1,5 +1,7 @@
 import { addFiles } from '#lib/remotes/addFiles.remote.js'
-import { walk, metricize, toHTTP } from '#lib'
+import { toHTTP } from '#lib/gateway.js'
+import { metricize } from '#lib/size.js'
+import { walk } from '#lib/tree.js'
 import type { CIDNode } from '#lib/fileTree2CIDTree.js'
 
 /**

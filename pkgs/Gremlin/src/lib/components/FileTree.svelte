@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { filter, isDirNode, metricize, walk } from '#lib'
+  import { metricize } from '#lib/size.js'
+  import { filter, isDirNode, walk } from '#lib/tree.js'
   import type { DirNode, Node } from '../../types'
   import Eraser from '#assets/erase.svg'
   import Filter from '#assets/filter.svg'

@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Action } from 'svelte/action'
   import type { Content } from '#lib/remotes/listing.remote.js'
-  import { menuOn, navigateOnClick, toHTTP } from '#lib'
+  import { menuOn, navigateOnClick } from '#lib/clicks.js'
+  import { toHTTP } from '#lib/gateway.js'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
   import { sizeOf } from '#lib/size.js'
   import { placeheld } from '#lib/placeheld.js'

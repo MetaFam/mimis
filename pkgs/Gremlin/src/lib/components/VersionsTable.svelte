@@ -4,7 +4,7 @@
   import { publishedVersions } from '#lib/remotes/published.remote.js'
   import type { Reference } from '#lib/links.js'
   import { messageOf } from '#lib/errors.js'
-  import { navigateOnClick } from '#lib'
+  import { navigateOnClick } from '#lib/clicks.js'
   import { sizeOf } from '#lib/size.js'
   import { stampOf } from '#lib/stamp.js'
 

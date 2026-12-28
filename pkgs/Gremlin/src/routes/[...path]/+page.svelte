@@ -27,7 +27,7 @@
   import { pending } from '#lib/remotes/pending.remote.js'
   import { messageOf } from '#lib/errors.js'
   import { formatLink, hrefOf, parseLink, publishedOf, siteURL, type Link } from '#lib/links.js'
-  import { logHeader, within } from '#lib'
+  import { within } from '#lib/clicks.js'
   import { partsOf } from '#lib/search.js'
   import { pathOf } from '#lib/typedPath.js'
   import { SPOTS, queryOf, viewOf } from '#lib/views.js'
@@ -55,7 +55,14 @@
   const banner = $derived(published != null && !whoAmI)
   let showNotices = $state(false)
 
-  logHeader()
+  console.log(
+    '%cMïmis',
+    'background-color: light-dark(lightblue, darkblue);'
+    + 'color: light-dark(darkblue, lightblue);'
+    + 'font-size: 15pt;'
+    + 'font-family: script, Helvetica, sans-serif;'
+    + 'padding: 0.5rem;',
+  )
 
   $effect(() => {
     const dialogs = document.querySelectorAll('dialog')

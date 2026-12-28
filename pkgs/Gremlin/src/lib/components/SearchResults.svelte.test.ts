@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-svelte'
 import { userEvent } from 'vitest/browser'
 import { flushSync } from 'svelte'
-import { toHTTP } from '#lib'
+import { toHTTP } from '#lib/gateway.js'
 import Folder from '#assets/folder.svg'
 import SearchResults from './SearchResults.svelte'
 

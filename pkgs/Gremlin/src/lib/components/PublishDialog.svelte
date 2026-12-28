@@ -3,7 +3,7 @@
   import { SvelteMap } from 'svelte/reactivity'
   import { CID } from 'multiformats/cid'
   import FoldingList from './FoldingList.svelte'
-  import { toHTTP } from '#lib'
+  import { toHTTP } from '#lib/gateway.js'
   import { messageOf } from '#lib/errors.js'
   import { comparePaths } from '#lib/names.js'
   import { below, FOLD_OVER, nest, type Row } from '#lib/pendingTree.js'

@@ -2,7 +2,7 @@
   import { listing } from '#lib/remotes/listing.remote.js'
   import { fileTreeToCIDTree as treeToCIDs } from '#lib/fileTree2CIDTree.js'
   import { spiderDirHandles } from '#lib/dirHandles2JSTree.js'
-  import { expandLevels, selectAll } from '#lib'
+  import { expandLevels, selectAll } from '#lib/tree.js'
   import { cidTreeToJanus } from '#lib/cidTree2Janus.js'
   import { failureOf } from '#lib/uploads.svelte.js'
   import FileTree from './FileTree.svelte'
