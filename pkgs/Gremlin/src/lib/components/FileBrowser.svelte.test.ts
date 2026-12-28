@@ -6,6 +6,7 @@ import type { Listing } from '#lib/remotes/listing.remote.js'
 import settings from '#lib/settings.svelte.js'
 import { ranking } from '#lib/remotes/ranking.remote.js'
 import { addFiles } from '#lib/ipfs.js'
+import { moveContent } from '#lib/remotes/moveContent.remote.js'
 import type { View } from '#lib/views.js'
 import { versions } from '#lib/remotes/versions.remote.js'
 import { Refreshable } from '#lib/fixtures/refreshable.svelte.js'
@@ -82,6 +83,8 @@ vi.mock('#lib/remotes/ranking.remote.js', () => ({
   place: vi.fn(),
 }))
 vi.mock('#lib/ipfs.js', () => ({ addFiles: vi.fn() }))
+vi.mock('#lib/remotes/spotId.remote.js', () => ({ spotId: vi.fn(async () => 3) }))
+vi.mock('#lib/remotes/moveContent.remote.js', () => ({ moveContent: vi.fn() }))
 vi.mock('#lib/remotes/versions.remote.js', () => ({
   versions: vi.fn(() => Promise.resolve([
     {
@@ -797,6 +800,57 @@ describe('where dropped files go (FR-007, FR-017)', () => {
   it('names the root’s ⨷ nothing, so only ext.ext lands on the root', async () => {
     const [, own] = await targets(both, { path: [] })
     expect(own).toEqual({ path: '', placement: 'entry', named: null, moves: false })
+  })
+
+  it.each(['icons', 'table'])('places a file dropped on ⨷ by the folder shown now, not the last, in the %s layout', async (layout) => {
+    settings.detailsView = layout as 'icons' | 'table'
+    listing.mockImplementation(() => Object.assign(Promise.resolve(both), { refresh }))
+    const { rerender } = await render(FileBrowser, { props: { path: ['art'] } })
+    const own = () => vi.waitFor(() => {
+      const found = document.querySelector<HTMLElement>('nav.details .own')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    await own()
+    await rerender({ path: ['media'] })
+    await vi.waitFor(async () => expect((await own()).querySelector('a')!.getAttribute('href')).toMatch(/^\/media\//))
+    vi.mocked(addFiles).mockClear()
+    // A made-up drop has no entries to read, so it’s given one.
+    const file = new File(['x'], 'media.png', { type: 'image/png' })
+    const entry = { name: file.name, isFile: true, isDirectory: false, file: (found: (file: File) => void) => found(file) }
+    const evt = new DragEvent('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(evt, 'dataTransfer', { value: {
+      types: ['Files'], items: [{ kind: 'file', webkitGetAsEntry: () => entry }],
+    } })
+    ;(await own()).dispatchEvent(evt)
+    await vi.waitFor(() => expect(addFiles).toHaveBeenCalledTimes(1))
+    expect(addFiles).toHaveBeenCalledWith({ files: [file], path: ['media'], onto: true, alternative: true })
+  })
+
+  it.each(['icons', 'table'])('drags ⨷ in a folder reached from one whose ⨷ can’t be, in the %s layout', async (layout) => {
+    settings.detailsView = layout as 'icons' | 'table'
+    const [best, ...rest] = both.contents
+    listing.mockImplementation((({ path }: { path: Array<string> }) => Object.assign(
+      Promise.resolve({ ...both, contents: [{ ...best, id: 5, spot: path[0] === 'art' ? 9 : both.own! }, ...rest] }),
+      { refresh },
+    )) as never)
+    const { rerender } = await render(FileBrowser, { props: { path: ['art'] } })
+    await vi.waitFor(() => expect(document.querySelector('nav.details .own')).not.toBeNull())
+    expect(document.querySelector('[data-kind="content"]')).toBeNull()
+    await rerender({ path: ['media'] })
+    const dragged = await vi.waitFor(() => {
+      const found = document.querySelector('[data-kind="content"]')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    dragged.dispatchEvent(new DragEvent('dragstart', { bubbles: true }))
+    document.querySelector('nav.details [data-screen="A"] :is(li, tbody tr):not(.own)')!
+    .dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true }))
+    await vi.waitFor(() => (
+      expect(moveContent).toHaveBeenLastCalledWith({ what: 5, from: 1, to: 3 })
+    ))
+    dragged.dispatchEvent(new DragEvent('dragend', { bubbles: true }))
+    vi.mocked(moveContent).mockClear()
   })
 
   afterEach(() => {
