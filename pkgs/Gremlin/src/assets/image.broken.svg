@@ -1,5 +1,11 @@
 <svg version="1.1" viewBox="0 0 90.8 71" xmlns="http://www.w3.org/2000/svg">
-  <g transform="translate(-.162 .817)">
+  <title>Broken Image</title>
+  <style><![CDATA[
+    #everything {
+      opacity: 50%;
+    }
+  ]]></style>
+  <g id="everything" transform="translate(-.162 .817)">
     <g transform="translate(17.5 -31.7)">
       <g transform="translate(128 8.57)">
         <path transform="translate(-17.5 31.7)" d="m-98.6-6.5h-21.2c-3 0-5.41 3.89-5.41 8.72v43.3c0 4.83 2.41 8.72 5.41 8.72h33.5l-9.95-17.2 8.57-12-5.41-7.97 4.81-10.5z" style="fill-rule:evenodd;fill:#83c3ff;paint-order:stroke fill markers;stroke-miterlimit:3.5;stroke-width:5.77;stroke:#000"/>
