@@ -1,11 +1,11 @@
 import * as v from 'valibot'
-import { error, isHttpError } from '@sveltejs/kit'
 import { command } from '$app/server'
 import { listing } from './listing.remote'
 import { ranking } from './ranking.remote'
 import settings from '#lib/settings.svelte.js'
 import { splitName } from '#lib/mimetypes.js'
 import { putRepresentation } from '#lib/server/edits.js'
+import { rethrow } from '#lib/server/errors.js'
 import { g, mergePath, type Id } from '#lib/server/janusgraph.js'
 
 const NewSpotsSchema = v.object({
@@ -118,9 +118,7 @@ export const addFiles = command(
 
       return values
     } catch(err) {
-      if(isHttpError(err)) throw err
-      console.error({ addFiles: err })
-      throw error(500, (err as Error).message)
+      rethrow('Add Files', err)
     }
   }
 )

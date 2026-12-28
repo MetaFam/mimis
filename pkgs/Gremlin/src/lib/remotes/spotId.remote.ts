@@ -1,7 +1,8 @@
 import gremlin from 'gremlin'
 import * as v from 'valibot'
 import { command } from '$app/server'
-import { error, isHttpError } from '@sveltejs/kit'
+import { error } from '@sveltejs/kit'
+import { rethrow } from '#lib/server/errors.js'
 import {
   g, writeLayer,
 } from '#lib/server/janusgraph.js'
@@ -57,9 +58,7 @@ export const spotId = command(
       void listing({ path }).refresh()
       return id
     } catch(err) {
-      if(isHttpError(err)) throw err
-      console.error({ spotId: err })
-      throw error(500, `Spot ID: "${(err as Error).message}"`)
+      rethrow('Spot ID', err)
     }
   }
 )

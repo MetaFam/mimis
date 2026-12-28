@@ -1,6 +1,6 @@
 import * as v from 'valibot'
-import { isHttpError, error } from '@sveltejs/kit'
 import { command } from '$app/server'
+import { rethrow } from '#lib/server/errors.js'
 import { g, mergePath, writeLayer } from '#lib/server/janusgraph.js'
 import { listing } from './listing.remote'
 
@@ -28,11 +28,7 @@ export const upsertSpot = command(
 
       return id
     } catch(err) {
-      console.error({ upsertSpot: err })
-      if(isHttpError(err)) {
-        throw err
-      }
-      throw error(500, `Spot Upsert: "${(err as Error)?.message ?? err}"`)
+      rethrow('Spot Upsert', err)
     }
   }
 )

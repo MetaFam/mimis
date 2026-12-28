@@ -1,7 +1,7 @@
 import gremlin from 'gremlin'
-import { error, isHttpError } from '@sveltejs/kit'
-import settings from '#lib/settings.svelte.js'
+import { error } from '@sveltejs/kit'
 import { PAGE_SIZE } from '#lib/search.js'
+import { rethrow } from '#lib/server/errors.js'
 import {
   contentsOf, rankedContents, resolveSpots, type Content,
 } from '#lib/server/listing.js'
@@ -158,17 +158,6 @@ export async function searchSpots(
       more: results.length > PAGE_SIZE,
     }
   } catch(err) {
-    if(isHttpError(err)) {
-      throw err
-    }
-    let { message: msg } = err as Error
-    if((err as Error).name === 'TypeError') {
-      msg = (
-        'Connection Error: Could not connect to JanusGraph'
-        + ` @ ${settings.janusGraphURL}.`
-      )
-    }
-    console.error({ searchSpots: err })
-    error(500, `Search: "${msg}"`)
+    rethrow('Search', err)
   }
 }

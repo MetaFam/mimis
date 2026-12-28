@@ -1,6 +1,7 @@
 import * as v from 'valibot'
-import { error, isHttpError } from '@sveltejs/kit'
+import { error } from '@sveltejs/kit'
 import { command } from '$app/server'
+import { rethrow } from '#lib/server/errors.js'
 import { assertOwned, inTransaction } from '#lib/server/janusgraph.js'
 import { relinkContent } from '#lib/server/moves.js'
 
@@ -30,13 +31,7 @@ export const moveContent = command(
         return id
       })
     } catch(err) {
-      console.error({ moveContent: err })
-      if(isHttpError(err)) {
-        throw err
-      }
-      throw error(
-        500, `Content Move: "${(err as Error)?.message ?? err}"`,
-      )
+      rethrow('Content Move', err)
     }
   }
 )

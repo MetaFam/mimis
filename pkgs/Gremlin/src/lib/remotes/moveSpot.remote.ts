@@ -1,7 +1,8 @@
 import * as v from 'valibot'
 import { v7 as uuidV7 } from 'uuid'
-import { error, isHttpError } from '@sveltejs/kit'
+import { error } from '@sveltejs/kit'
 import { command } from '$app/server'
+import { rethrow } from '#lib/server/errors.js'
 import { assertOwned, inTransaction } from '#lib/server/janusgraph.js'
 import { nameClash, relinkSpot, wouldCycle } from '#lib/server/moves.js'
 
@@ -43,11 +44,7 @@ export const moveSpot = command(
         return id
       })
     } catch(err) {
-      console.error({ moveSpot: err })
-      if(isHttpError(err)) {
-        throw err
-      }
-      throw error(500, `Spot Move: "${(err as Error)?.message ?? err}"`)
+      rethrow('Spot Move', err)
     }
   }
 )

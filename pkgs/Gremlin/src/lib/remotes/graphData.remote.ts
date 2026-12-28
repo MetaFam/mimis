@@ -1,8 +1,8 @@
 import gremlin from 'gremlin'
 import * as v from 'valibot'
-import { error, isHttpError } from '@sveltejs/kit'
 import { query } from '$app/server'
 import settings from '#lib/settings.svelte.js'
+import { rethrow } from '#lib/server/errors.js'
 import { g } from '#lib/server/janusgraph.js'
 
 const { statics: __, t: T } = gremlin.process
@@ -94,16 +94,7 @@ export const graphData = query(
       }
       return { nodes, links }
     } catch(err) {
-      if(isHttpError(err)) throw err
-      let msg = (err as Error).message
-      if((err as Error).name === 'TypeError') {
-        msg = (
-          'Connection Error: Could not connect to JanusGraph'
-          + ` @ ${settings.janusGraphURL}.`
-        )
-      }
-      console.error({ graphData: err })
-      throw error(500, `Graph Export: "${msg}"`)
+      rethrow('Graph Export', err)
     }
   },
 )

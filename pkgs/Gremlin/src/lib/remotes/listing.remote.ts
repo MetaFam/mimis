@@ -1,7 +1,7 @@
 import * as v from 'valibot'
 import { query } from '$app/server'
-import { error, isHttpError } from '@sveltejs/kit'
 import settings from '#lib/settings.svelte.js'
+import { rethrow } from '#lib/server/errors.js'
 import { g, writeLayer } from '#lib/server/janusgraph.js'
 import { crossing, listingAt, type Listed, type Listing as Of } from '#lib/server/listing.js'
 import { computed, run } from '#lib/server/programs.js'
@@ -54,18 +54,7 @@ export const listing = query(
       }
       return result
     } catch(err) {
-      if(isHttpError(err)) {
-        throw err
-      }
-      let { message: msg } = err as Error
-      if((err as Error).name === 'TypeError') {
-        msg = (
-          'Connection Error: Could not connect to JanusGraph'
-          + ` @ ${settings.janusGraphURL}.`
-        )
-      }
-      console.error({ listing: err, stack: (err as Error)?.stack })
-      throw error(500, `Listing: "${msg}"`)
+      rethrow('Listing', err)
     }
   }
 )

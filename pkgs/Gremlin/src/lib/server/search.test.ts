@@ -318,7 +318,7 @@ describe('errors', () => {
 
   it('is a 500 explaining a connection failure', async () => {
     const { status, message } = await rejection(searchSpots({
-      source: failing(new TypeError('fetch failed')),
+      source: failing(new Error('Received network error or non-101 status code.')),
       from: source.V(ids.get('')!),
       path: [],
       parts: ['x'],
