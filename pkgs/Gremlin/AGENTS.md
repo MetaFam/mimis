@@ -41,13 +41,11 @@ Files in `src/lib/` suffixed with `.remote.ts` are SvelteKit remote functions �
 
 ### Graph Interaction Functions
 
-**`searchFor.remote.ts`** — The primary navigation query. Starting from the Root vertex, it walks `CONTAINS` edges matching each path segment. At each step it also traverses `MOUNT` edges (ordered by `order` property, up to `maxMountDepth`) to resolve union mounts. Returns child entries with their name, type (`spot` or `image`), and CID if a representation exists. Uses `coalesce` to check for image representations on children first, then on the node itself, then falls back to a CID-less spot.
-
 **`createSpot.remote.ts`** — Creates Spot nodes along a path. Uses `coalesce` at each path segment to either find an existing `CONTAINS` edge with that path or create a new `Spot` vertex and `CONTAINS` edge. If no `containerId` is provided, merges/creates the Root node first.
 
 **`addFiles.remote.ts`** — Adds file representations to a container Spot. Splits filenames into title and extension, creating intermediate Spot nodes for each. For each file, creates a `File` vertex with `cid` and `size` properties, linked via a `REPRESENTATION` edge typed by MIME type. Implements versioning: when a representation of the same type already exists, a `PREVIOUS` edge links the new File to the old one.
 
-**`spotId.remote.ts`** — Like `searchFor` but returns only the vertex ID of the Spot at the given path. Uses the same mount-traversal logic.
+**`spotId.remote.ts`** — Returns the vertex ID of the Spot at the given path, following `MOUNT` edges by `order`, & with `create`, makes it if there’s none.
 
 **`nodeInfo.remote.ts`** — Returns full metadata for a vertex: its label, properties, and outgoing `CONTAINS`/`REPRESENTATION` edges with their target IDs.
 

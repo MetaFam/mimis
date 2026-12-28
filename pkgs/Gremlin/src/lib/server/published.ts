@@ -84,13 +84,6 @@ export async function headOf(
   return value == null ? undefined : CID.parse(value as string)
 }
 
-/** Whether any of `author`’s Devices has a recorded Update. */
-export const hasPublished = (
-  { source, author }: { source: Source, author: string },
-) => (
-  source.V().has('User', 'address', author).out('USES').out('COMMITS').out('SPANS').hasNext()
-)
-
 /** Each of `author`’s Devices, with its latest recorded Update, if any. */
 async function devicesOf({ source, author }: { source: Source, author: string }) {
   const rows = await (

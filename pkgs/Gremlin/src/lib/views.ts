@@ -91,11 +91,3 @@ export function screenOf(
     }
   }
 }
-
-/** Whether a Content of this type displays in the page as itself. */
-export function listable(type?: string | null) {
-  return Boolean(
-    type?.startsWith('image/')
-    || type?.startsWith('video/')
-  )
-}

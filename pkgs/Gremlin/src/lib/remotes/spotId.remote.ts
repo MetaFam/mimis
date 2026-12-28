@@ -14,7 +14,6 @@ const { statics: __ } = gremlin.process
 const SearchSchema = v.object({
   path: v.array(v.string()),
   maxMountDepth: v.optional(v.number(), 10),
-  allowCycles: v.optional(v.boolean(), false),
   create: v.optional(v.boolean(), false),
 })
 

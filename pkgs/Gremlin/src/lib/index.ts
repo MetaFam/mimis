@@ -21,32 +21,6 @@ export function logHeader(str = 'Mïmis', style: string | null = null) {
   console.log(`%c${str}`, style)
 }
 
-export function throwError<T>(test: T) {
-  if(isError(test)) {
-    throw new Error(test.error || '¡Unknown Error!')
-  }
-  return test as Exclude<T, { error: string }>
-}
-
-export function isError(
-  maybe: unknown
-): maybe is { error: string } {
-  return (
-    typeof(maybe) === 'object'
-    && maybe != null
-    && Object.keys(maybe).length === 1
-    && Object.keys(maybe).at(0) === 'error'
-    && typeof(Object.values(maybe).at(0)) === 'string'
-  )
-}
-
-export class ConnectionError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'ConnectionError'
-  }
-}
-
 /** Add a `selected = true` attribute to every node in a tree. */
 export function selectAll(roots: Array<Node> | Node) {
   const select = (node: Node) => {

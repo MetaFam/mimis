@@ -62,19 +62,3 @@ export function nameFor({ title, type }: { title: string, type: string }) {
   const ext = extFor(type)
   return ext == null ? title : `${title}.${ext}`
 }
-
-const displayable = new Set([
-  'image/svg+xml',
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-  'image/avif',
-  'image/gif',
-  'video/mp4',
-  'video/webm',
-  'audio/mpeg',
-])
-
-export function viewable(type?: string | null) {
-  return displayable.has(type ?? '')
-}
