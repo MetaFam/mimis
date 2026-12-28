@@ -77,7 +77,7 @@
 
   /** Where `next` is shown, at `at`. */
   const addressOf = (next: View, at = path, by = reference()) => (
-    `${resolve(at.length > 0 ? `${at.join('/')}/` : '')}${queryOf(next, by)}`
+    `${resolve(at.length > 0 ? `${at.map(encodeURIComponent).join('/')}/` : '')}${queryOf(next, by)}`
   )
 
   /** Whether the Content has a version `cid`, which the listing can’t say. */
@@ -269,7 +269,7 @@
       name,
       label: name,
       at: [...path, name],
-      href: `${resolve([...path, name].join('/'))}${queryOf(SPOTS, reference())}`,
+      href: `${resolve([...path, name].map(encodeURIComponent).join('/'))}${queryOf(SPOTS, reference())}`,
       go: enter,
       menu: (fixed ? undefined : menuFor(editable)) as ((evt: MouseEvent) => void) | undefined,
       drag: (fixed ? null : { kind: 'spot', id, from }) as Drag | null,

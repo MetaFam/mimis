@@ -71,7 +71,7 @@
     path = (
       to?.url.pathname
       .split('/')
-      .map(decodeURI)
+      .map(decodeURIComponent)
       .filter(Boolean)
       ?? []
     )
@@ -90,12 +90,12 @@
   $effect(() => {
     const wanted = path.join('/')
     const asked = queryOf(view)
-    const at = resolve(path.length > 0 ? `${wanted}/` : '')
+    const at = resolve(path.length > 0 ? `${path.map(encodeURIComponent).join('/')}/` : '')
     // `resolve()` takes no query, so the asked-for view rides after it.
     const address = `${at}${queryOf(view, published ?? undefined)}`
     untrack(() => {
       const current = (
-        page.url.pathname.split('/').map(decodeURI).filter(Boolean)
+        page.url.pathname.split('/').map(decodeURIComponent).filter(Boolean)
       )
       if(
         current.join('/') === wanted

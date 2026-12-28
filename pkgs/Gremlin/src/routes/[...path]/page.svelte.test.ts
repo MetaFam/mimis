@@ -441,6 +441,17 @@ describe('addresses (US5)', () => {
     await vi.waitFor(() => expect(screenIn()).toBe(expected))
   })
 
+  it('reads names with reserved characters back from the address, & writes them into it encoded', async () => {
+    const { afterNavigate, goto } = await import('$app/navigation')
+    await at('/a/')
+    const [arrived] = vi.mocked(afterNavigate).mock.lastCall!
+    vi.mocked(goto).mockClear()
+    listing.mockClear()
+    arrived({ to: { url: new URL('http://localhost/a%26b/%3Fdevice%3D1/') } } as Parameters<typeof arrived>[0])
+    await vi.waitFor(() => expect(listing).toHaveBeenCalledWith({ path: ['a&b', '?device=1'] }))
+    await vi.waitFor(() => expect(goto).toHaveBeenLastCalledWith('/a%26b/%3Fdevice%3D1/', { reset: false }))
+  })
+
   it('marks an older version asked for by its address', async () => {
     await at('/a/hat/?content=h2&version=bafyOld')
     await vi.waitFor(() => expect(panes()[0].querySelector('[data-screen="D"] .older')).not.toBeNull())
