@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-svelte'
 import FileView from './FileView.svelte'
 import { relocate } from '#lib/relocations.svelte.js'
@@ -80,6 +81,169 @@ describe('the breadcrumbs', () => {
     relocate({ from: ['a', 'b'], to: ['a', 'c'] })
     await vi.waitFor(() => expect(crumbs().map((crumb) => crumb.textContent?.replace('⇨', '').trim()))
     .toEqual(['', 'a/', 'c/', 'x/', '', 'a/']))
+  })
+})
+
+describe('names in the breadcrumbs', () => {
+  it.each(['100%', 'a%41', 'a?b#c&d', '𝕏 é'])('shows %j as it is (023 R9)', async (name) => {
+    await render(FileView, { props: { path: [name], me: null } })
+    await vi.waitFor(() => (
+      expect(document.querySelector('#crumbs li:last-child a span')?.textContent).toBe(`${name}/`)
+    ))
+    expect(document.querySelector<HTMLElement>('#crumbs li:last-child a')!.title).toBe(name)
+  })
+})
+
+describe('editing the breadcrumbs (023 US1)', () => {
+  const DEVICE = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
+  const AUTHOR = `0x${'a1'.repeat(20)}`
+  const file = { id: 'c1', uuid: 'c1', cid: 'bafyHat', type: 'text/plain', size: 1, spot: 2, versions: 1 }
+  const child = { name: 'notes', ids: [3], parents: [2], contents: [], container: true, childCount: 1 }
+  const listed = (found: Partial<Listing>) => (
+    listing.mockImplementation(() => Object.assign(
+      Promise.resolve<Listing>({ layers: [1], own: 1, contents: [], children: [], ...found }),
+      { refresh: vi.fn() },
+    ))
+  )
+  const pane = (idx = 0) => document.querySelectorAll<HTMLElement>('section#browse')[idx]
+  const bar = (idx = 0) => pane(idx)?.querySelector<HTMLElement>('#crumbs ol')
+  const input = (idx = 0) => pane(idx)?.querySelector<HTMLInputElement>('#crumbs input')
+  const names = (idx = 0) => (
+    [...pane(idx).querySelectorAll('#crumbs li a')].slice(1).map(({ textContent }) => textContent!.trim())
+  )
+  const opened = async (idx = 0) => {
+    await vi.waitFor(() => expect(bar(idx)).toBeTruthy())
+    bar(idx)!.click()
+    return vi.waitFor(() => {
+      expect(input(idx)).toBeTruthy()
+      return input(idx)!
+    })
+  }
+  const shown = (props: Record<string, unknown>) => render(FileView, { props: { me: null, ...props } })
+
+  beforeEach(() => {
+    listing.mockClear()
+    vi.mocked(published).mockClear()
+    listed({})
+  })
+
+  it.each([
+    [['docs', 'notes'], '/docs/notes/'],
+    [[], '/'],
+    [['100%', '𝕏 é'], '/100%/𝕏 é/'],
+  ])('turns the bar at %j into an input holding %j', async (path, text) => {
+    await shown({ path })
+    expect((await opened()).value).toBe(text)
+    expect(bar()).toBeNull()
+  })
+
+  it('puts no “/” after a leaf, or a Spot showing its own Contents', async () => {
+    listed({ contents: [file] })
+    const { unmount } = await shown({ path: ['docs', 'hat'] })
+    expect((await opened()).value).toBe('/docs/hat')
+    await unmount()
+    listed({ contents: [file], children: [child] })
+    await shown({ path: ['docs'], view: { screen: 'contents' } })
+    expect((await opened()).value).toBe('/docs')
+  })
+
+  it('holds the whole of a name the crumbs shorten', async () => {
+    const name = `?author=${AUTHOR}&device=${DEVICE}`
+    await shown({ path: ['users', name] })
+    expect((await opened()).value).toBe(`/users/${name}/`)
+  })
+
+  it.each([
+    ['a crumb’s link', 'a'],
+    ['a crumb’s ⇨', 'button:not(.facet)'],
+    ['a crumb’s facet', '.facet'],
+    ['a crumb itself', null],
+  ])('stays as crumbs on a click on %s (FR-003)', async (_, part) => {
+    listed({ contents: [file], children: [child] })
+    await shown({ path: ['docs'] })
+    const crumb = await vi.waitFor(() => {
+      const found = pane().querySelector<HTMLElement>('#crumbs li:last-child')
+      expect(found?.querySelector('.facet')).toBeTruthy()
+      return found!
+    })
+    ;(part ? crumb.querySelector<HTMLElement>(part)! : crumb).click()
+    await new Promise((done) => setTimeout(done, 50))
+    expect(input()).toBeNull()
+    expect(bar()).toBeTruthy()
+  })
+
+  it('stays as crumbs on a right-click', async () => {
+    await shown({ path: ['docs'] })
+    await vi.waitFor(() => expect(bar()).toBeTruthy())
+    await userEvent.click(bar()!, { button: 'right', position: { x: bar()!.clientWidth - 5, y: 5 } })
+    await new Promise((done) => setTimeout(done, 50))
+    expect(input()).toBeNull()
+  })
+
+  it('goes where Enter says, showing what’s in it', async () => {
+    listed({ contents: [file], children: [child] })
+    await shown({ path: ['docs'], view: { screen: 'contents' } })
+    await userEvent.fill(await opened(), '/media/book')
+    await userEvent.keyboard('{Enter}')
+    await vi.waitFor(() => expect(names()).toEqual(['media/', 'book/']))
+    expect(input()).toBeNull()
+    expect(listing).toHaveBeenCalledWith({ path: ['media', 'book'] })
+    expect(document.querySelector('[data-screen="A"]')).not.toBeNull()
+  })
+
+  it('leaves a Spot’s Contents showing when Enter changes nothing (SC-005)', async () => {
+    listed({ contents: [file], children: [child] })
+    await shown({ path: ['docs'], view: { screen: 'contents' } })
+    await opened()
+    await userEvent.keyboard('{Enter}')
+    await vi.waitFor(() => expect(names()).toEqual(['docs']))
+    expect(document.querySelector('[data-screen="C"]')).not.toBeNull()
+  })
+
+  it('goes back to crumbs on Escape, going nowhere', async () => {
+    await shown({ path: ['docs'] })
+    await userEvent.fill(await opened(), '/media')
+    // Once for any suggestions, & once for the input.
+    await userEvent.keyboard('{Escape}{Escape}')
+    await vi.waitFor(() => expect(names()).toEqual(['docs/']))
+  })
+
+  it('goes back to crumbs when the pane moves, & stays so when it moves back', async () => {
+    await shown({ path: ['a', 'b'] })
+    await opened()
+    relocate({ from: ['a', 'b'], to: ['a', 'c'] })
+    await vi.waitFor(() => expect(names()).toEqual(['a/', 'c/']))
+    relocate({ from: ['a', 'c'], to: ['a', 'b'] })
+    await vi.waitFor(() => expect(names()).toEqual(['a/', 'b/']))
+    expect(input()).toBeNull()
+  })
+
+  it('stays in a published tree', async () => {
+    await shown({ path: ['docs'], published: { author: AUTHOR, device: DEVICE } })
+    await userEvent.fill(await opened(), '/docs/notes')
+    await userEvent.keyboard('{Enter}')
+    await vi.waitFor(() => (
+      expect(published).toHaveBeenCalledWith({ author: AUTHOR, device: DEVICE, path: ['docs', 'notes'] })
+    ))
+    await vi.waitFor(() => expect(bar()).toBeTruthy())
+    expect(listing).not.toHaveBeenCalled()
+  })
+
+  it('moves only its own pane', async () => {
+    await shown({ path: ['a'] })
+    await shown({ path: ['b'] })
+    await userEvent.fill(await opened(1), '/c')
+    expect(names(0)).toEqual(['a/'])
+    await userEvent.keyboard('{Enter}')
+    await vi.waitFor(() => expect(names(1)).toEqual(['c/']))
+    expect(names(0)).toEqual(['a/'])
+  })
+
+  it('goes to a name with a “%”', async () => {
+    await shown({ path: [] })
+    await userEvent.fill(await opened(), '/100%/')
+    await userEvent.keyboard('{Enter}')
+    await vi.waitFor(() => expect(names()).toEqual(['100%/']))
   })
 })
 

@@ -12,6 +12,8 @@
   } from '#lib/views.js'
   import root from '#assets/root.svg'
   import { placeheld } from '#lib/placeheld.js'
+  import { textOf } from '#lib/typedPath.js'
+  import PathInput from './PathInput.svelte'
 
   let {
     path = $bindable([]),
@@ -28,6 +30,11 @@
     onerror?: (msg: string) => void
   } = $props()
   let selected = $state<number | null>(null)
+  /** What the path’s input starts with, while it’s in place of the crumbs: until the pane next moves, at most. */
+  let editing = $derived.by<string | null>(() => {
+    void path
+    return null
+  })
   /** A thumbnail of the best Content, if it shows, or its type’s icon. */
   const iconOf = ({ type, cid }: Listing['contents'][number]) => {
     const { icon, glyph, displayable } = iconFor(type as KnownTypes)
@@ -77,77 +84,96 @@
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- Crumbs’ hrefs are resolved, with the published reference’s query after them. -->
 
-<ol>
-  {#if foreign}
-    <!--
-      The user’s own root, the way back out of another’s tree: a plain
-      link, as it leaves the published reference behind.
-    -->
-    <li class="own">
-      <a href={resolve('')} title={address ? `Your root: ${address}` : 'Your root'}>
-        <img
-          {@attach placeheld(ownPicture ?? root, { remote: ownPicture != null, fallback: root })}
-          class:picture={ownPicture}
-          alt="🪾"
-        />
-      </a>
-    </li>
-  {/if}
-  {#each { length: path.length + 1 }, idx}
-    {@const toHere = path.slice(0, idx)}
-    {@const whole = `${toHere.join('/')}${idx > 0 ? '/' : ''}`}
-    {@const { source, target } = published ? { source: inert, target: inert } : dropGenerator({ path: () => toHere, onerror })}
-    {@const decoded = decodeURI(toHere.at(-1) ?? '¡ℍ𝕖𝕣𝕖!' as 'Here')}
-    {@const last = idx === path.length}
-    {@const here = last ? await hereAt(path) : null}
-    {@const inContents = here != null && screenOf(here, view).screen !== 'A'}
-    <li
-      class:expanded={selected === idx}
-      class:contents={inContents}
-      aria-current={last ? 'page' : undefined}
-      use:target
-      use:source
-    >
-      <button onclick={() => {
-        selected = selected === idx ? null : idx
-      }}>⇨</button>
-      <a
-        href={`${resolve(whole)}${queryOf(SPOTS, published ?? undefined)}`}
-        title={idx === 0 ? (whose ?? address ?? '𝙍𝙤𝙤𝙩') : decoded}
-        onclick={navigateOnClick(
-          {
-            target: toHere,
-            set: (next) => {
-              path = next
-              view = SPOTS
-            },
-          }
-        )}
-      >
-        {#if idx === 0}
-          {@const picture = foreign ? foreignPicture : ownPicture}
+{#if editing != null}
+  <PathInput
+    text={editing}
+    {published}
+    go={(next) => {
+      path = next
+      view = SPOTS
+    }}
+    close={() => editing = null}
+  />
+{:else}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <ol
+    onclick={(evt) => {
+      if(evt.target !== evt.currentTarget) return
+      editing = textOf(path, !evt.currentTarget.querySelector('li.contents'))
+    }}
+  >
+    {#if foreign}
+      <!--
+        The user’s own root, the way back out of another’s tree: a plain
+        link, as it leaves the published reference behind.
+      -->
+      <li class="own">
+        <a href={resolve('')} title={address ? `Your root: ${address}` : 'Your root'}>
           <img
-            {@attach placeheld(picture ?? root, { remote: picture != null, fallback: root })}
-            class:picture
+            {@attach placeheld(ownPicture ?? root, { remote: ownPicture != null, fallback: root })}
+            class:picture={ownPicture}
             alt="🪾"
           />
-          {#if foreign}
-            <!-- Whose root it is, so it’s told from the user’s own. -->
-            <span class="author">{shortened(getAddress(foreign.toLowerCase()))}</span>
+        </a>
+      </li>
+    {/if}
+    {#each { length: path.length + 1 }, idx}
+      {@const toHere = path.slice(0, idx)}
+      {@const whole = `${toHere.join('/')}${idx > 0 ? '/' : ''}`}
+      {@const { source, target } = published ? { source: inert, target: inert } : dropGenerator({ path: () => toHere, onerror })}
+      {@const name = toHere.at(-1) ?? '¡ℍ𝕖𝕣𝕖!' as 'Here'}
+      {@const last = idx === path.length}
+      <!-- Each crumb’s own: shared, one that’s going would read what the next page holds. -->
+      {@const here = last ? await hereAt(path) : null}
+      {@const inContents = here != null && screenOf(here, view).screen !== 'A'}
+      <li
+        class:expanded={selected === idx}
+        class:contents={inContents}
+        aria-current={last ? 'page' : undefined}
+        use:target
+        use:source
+      >
+        <button onclick={() => {
+          selected = selected === idx ? null : idx
+        }}>⇨</button>
+        <a
+          href={`${resolve(whole)}${queryOf(SPOTS, published ?? undefined)}`}
+          title={idx === 0 ? (whose ?? address ?? '𝙍𝙤𝙤𝙩') : name}
+          onclick={navigateOnClick(
+            {
+              target: toHere,
+              set: (next) => {
+                path = next
+                view = SPOTS
+              },
+            }
+          )}
+        >
+          {#if idx === 0}
+            {@const picture = foreign ? foreignPicture : ownPicture}
+            <img
+              {@attach placeheld(picture ?? root, { remote: picture != null, fallback: root })}
+              class:picture
+              alt="🪾"
+            />
+            {#if foreign}
+              <!-- Whose root it is, so it’s told from the user’s own. -->
+              <span class="author">{shortened(getAddress(foreign.toLowerCase()))}</span>
+            {/if}
+          {:else}
+            <span
+              draggable={published ? undefined : 'true'}
+              use:source
+            >{shortened(name)}{inContents ? '' : '/'}</span>
           {/if}
-        {:else}
-          <span
-            draggable={published ? undefined : 'true'}
-            use:source
-          >{shortened(decoded)}{inContents ? '' : '/'}</span>
+        </a>
+        {#if here && here.contents.length > 0}
+          {@render facet(here, name, inContents)}
         {/if}
-      </a>
-      {#if here && here.contents.length > 0}
-        {@render facet(here, decoded, inContents)}
-      {/if}
-    </li>
-  {/each}
-</ol>
+      </li>
+    {/each}
+  </ol>
+{/if}
 
 {#snippet facet(
   { contents, children }: Pick<Listing, 'contents' | 'children'>, name: string, inContents: boolean
@@ -174,6 +200,11 @@
 <style>
   ol {
     gap: 0.75em;
+    cursor: text;
+
+    & li {
+      cursor: auto;
+    }
 
     &, & li {
       margin: 0;

@@ -844,3 +844,51 @@ describe('a walk into a user’s tree (017 US2)', () => {
     expect(document.body.textContent).not.toContain(message)
   })
 })
+
+describe('climbing from a file by its crumbs (023)', () => {
+  const file = { id: 'c', uuid: 'c', cid: 'bafyC', type: 'text/plain', size: 1, spot: 1, versions: 1 }
+  const child = { name: 'hat', ids: ['h'], parents: [1], contents: [file], container: false, childCount: 0 }
+  const names = () => (
+    [...panes()[0].querySelectorAll('#crumbs li a')].slice(1).map(({ textContent }) => textContent!.trim())
+  )
+
+  it.each([['at once', 0], ['once the listing arrives', 20]])('shows a folder with no Contents of its own, %s', async (_, delay) => {
+    const { afterNavigate, goto } = await import('$app/navigation')
+    const before = listing.getMockImplementation()!
+    const { params, url } = state.page
+    const answers = new Map<string, Promise<Listing>>()
+    listing.mockImplementation((where) => {
+      const key = where!.path.join('/')
+      const found: Listing = { layers: [1], own: 1, contents: key === 'a/hat' ? [file] : [], children: key === 'a/hat' ? [] : [child] }
+      const answer = answers.get(key) ?? (
+        delay ? new Promise<Listing>((done) => setTimeout(() => done(found), delay)) : Promise.resolve(found)
+      )
+      answers.set(key, answer)
+      return Object.assign(answer, { refresh: vi.fn() })
+    })
+    document.body.innerHTML = ''
+    Object.assign(state.page, { params: { path: 'a/hat' }, url: new URL('http://localhost/a/hat/') })
+    vi.mocked(afterNavigate).mockClear()
+    // As SvelteKit does, going to an address tells the page where it’s gone.
+    vi.mocked(goto).mockImplementation(async (to) => {
+      await Promise.resolve()
+      state.page.url = new URL(String(to), 'http://localhost')
+      for(const [navigated] of vi.mocked(afterNavigate).mock.calls) {
+        void navigated({ to: { url: state.page.url } } as never)
+      }
+    })
+    try {
+      await render(Bounded)
+      await vi.waitFor(() => expect(names()).toEqual(['a/', 'hat']))
+      panes()[0].querySelectorAll<HTMLAnchorElement>('#crumbs li a')[1].click()
+      await vi.waitFor(() => expect(names()).toEqual(['a/']))
+      await new Promise((done) => setTimeout(done, 80))
+      expect(document.querySelector('.route-error')).toBeNull()
+      expect(names()).toEqual(['a/'])
+    } finally {
+      vi.mocked(goto).mockReset()
+      listing.mockImplementation(before)
+      Object.assign(state.page, { params, url })
+    }
+  })
+})
