@@ -1,5 +1,6 @@
 {
 	"name": "gremlin-mimis",
+	"description": "A collaborative public file system built on IPFS & Gremlin graph databases.",
 	"private": true,
 	"version": "0.2.1",
 	"type": "module",

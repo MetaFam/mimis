@@ -19,7 +19,6 @@ button.cancel {
   background-color: light-dark(#ff5a5a, #7f3737);
 }
 
-
 dialog {
   transition: display, opacity, overlay, translate;
   transition-behavior: allow-discrete;
