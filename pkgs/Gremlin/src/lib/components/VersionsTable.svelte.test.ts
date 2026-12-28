@@ -64,7 +64,7 @@ describe('VersionsTable (US4)', () => {
     const cells = (selector: string) => rows.map((row) => row.querySelector(selector)!.textContent!.trim())
     expect(rows).toHaveLength(3)
     expect(cells('.authors')).toEqual(['0xaaa', '0xaaa', '0xaaa'])
-    expect(cells('.size')).toEqual(['3.0 KiB', '2.0 KiB', '1.0 KiB'])
+    expect(cells('.size')).toEqual(['3KiB', '2KiB', '1KiB'])
     expect(cells('.state')).toEqual(['unpublished', 'published', 'published'])
     expect(rows.map((row) => row.querySelector('time')!.getAttribute('datetime')))
     .toEqual(['2026-11-04T12:00:00.000Z', '2026-11-03T12:00:00.000Z', '2026-11-02T12:00:00.000Z'])

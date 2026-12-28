@@ -9,7 +9,7 @@
   import { dropGenerator } from '#lib/drops.js'
   import { placeheld } from '#lib/placeheld.js'
   import settings from '#lib/settings.svelte.js'
-  import { sizeOf } from '#lib/size.js'
+  import { metricize } from '#lib/size.js'
   import type { Tile } from '#lib/tiles.js'
 
   let { tiles, source, onerror }: {
@@ -85,7 +85,7 @@
               <td class="type">{tile.type ?? 'folder'}</td>
               <td class="count">{tile.choices}</td>
               <td class="count">{tile.childCount}</td>
-              <td class="count">{tile.size == null ? '' : sizeOf(tile.size)}</td>
+              <td class="count">{tile.size == null ? '' : metricize(tile.size, { precision: 1 })}</td>
             </tr>
           {/each}
         </tbody>

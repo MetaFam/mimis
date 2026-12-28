@@ -4,7 +4,7 @@
   import { menuOn, navigateOnClick } from '#lib/clicks.js'
   import { toHTTP } from '#lib/gateway.js'
   import { iconFor, type KnownTypes } from '#lib/icons.js'
-  import { sizeOf } from '#lib/size.js'
+  import { metricize } from '#lib/size.js'
   import { placeheld } from '#lib/placeheld.js'
 
   let {
@@ -43,7 +43,7 @@
 
 {#snippet details()}
   <span class="type">{content.type}</span>
-  <span class="size">{sizeOf(content.size)}</span>
+  <span class="size">{metricize(content.size, { precision: 1 })}</span>
 {/snippet}
 
 <figure id="media" {...(menu ? menuOn(menu) : {})}>

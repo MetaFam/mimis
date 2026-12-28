@@ -73,7 +73,7 @@ describe('ChoicesTable', () => {
     const cells = (selector: string) => rows.map((row) => row.querySelector(selector)!.textContent)
     expect(cells('.rank')).toEqual(['1', '2', '3'])
     expect(cells('.type')).toEqual(['image/svg+xml', 'text/plain', 'image/png'])
-    expect(cells('.size')).toEqual(['2.0 KiB', '2.0 KiB', '2.0 KiB'])
+    expect(cells('.size')).toEqual(['2KiB', '2KiB', '2KiB'])
     expect(cells('.owner')).toEqual(['yours', 'mounted', 'mounted'])
     expect(rows[0].querySelector('img')!.dataset.src).toContain('bafyA')
     expect(rows[0].querySelector('img')!.dataset.image).toBeDefined()

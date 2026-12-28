@@ -7,7 +7,7 @@
   import { menuOn, navigateOnClick } from '#lib/clicks.js'
   import { RANK_DRAG } from '#lib/drops.js'
   import { toHTTP } from '#lib/gateway.js'
-  import { sizeOf } from '#lib/size.js'
+  import { metricize } from '#lib/size.js'
   import { placeheld } from '#lib/placeheld.js'
   import type { Reference } from '#lib/links.js'
 
@@ -172,7 +172,7 @@
             {/if}
           </a></td>
           <td class="type"><a href={href(row)} onclick={opening} draggable="false">{type}</a></td>
-          <td class="size">{sizeOf(size)}</td>
+          <td class="size">{metricize(size, { precision: 1 })}</td>
           <td class="versions">{versions}</td>
           {#if ranked}
             <td class="owner">{own ? 'yours' : 'mounted'}</td>

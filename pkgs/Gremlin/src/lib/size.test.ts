@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { sizeOf } from '#lib/size.js'
+import { metricize } from '#lib/size.js'
 
-describe('sizeOf', () => {
+describe('metricize', () => {
   it.each([
-    [0, '0 B'],
-    [1023, '1023 B'],
-    [1024, '1.0 KiB'],
-    [1536, '1.5 KiB'],
-    [5 * 1024 ** 2, '5.0 MiB'],
-    [3 * 1024 ** 5, '3072.0 TiB'],
+    [0, '0B'],
+    [512, '512B'],
+    [1024, '1KiB'],
+    [1536, '1.5KiB'],
+    [1234567, '1.177MiB'],
+    [3 * 1024 ** 5, '3PiB'],
   ])('gives %i bytes as %s', (bytes, shown) => {
-    expect(sizeOf(bytes)).toBe(shown)
+    expect(metricize(bytes)).toBe(shown)
+  })
+
+  it('rounds to the precision asked for', () => {
+    expect(metricize(1234567, { precision: 1 })).toBe('1.2MiB')
   })
 })

@@ -693,7 +693,7 @@ describe('the table view (FR-016)', () => {
     const table = await toTable()
     const rows = [...table.querySelectorAll('table.entries tbody tr')]
     expect(rows.map((row) => [...row.querySelectorAll('td')].slice(1).map(({ textContent }) => textContent)))
-    .toEqual([['docs', 'folder', '0', '12', ''], ['hat', 'image/svg+xml', '2', '0', '1.5 KiB']])
+    .toEqual([['docs', 'folder', '0', '12', ''], ['hat', 'image/svg+xml', '2', '0', '1.5KiB']])
     expect(rows[1].querySelector('img')!.dataset.src).toContain('bafyHat')
     expect(rows.map((row) => row.getAttribute('data-kind'))).toEqual(['spot', 'spot'])
   })
@@ -962,7 +962,7 @@ describe('the own-Contents entry (US1)', () => {
     const [own] = entries()
     expect(own.classList.contains('own')).toBe(true)
     expect([...own.querySelectorAll('td')].slice(1).map(({ textContent }) => textContent!.trim()))
-    .toEqual(['⨷', 'image/png', '2', '', '2.0 KiB'])
+    .toEqual(['⨷', 'image/png', '2', '', '2KiB'])
   })
 
   it('lists no ⨷ for a Spot without Contents (FR-004)', async () => {
@@ -1347,7 +1347,7 @@ describe('Contents & one Content (US2)', () => {
     })
     expect(shown.textContent).toContain('hat')
     expect(shown.textContent).toContain('application/pdf')
-    expect(shown.textContent).toContain('2.0 KiB')
+    expect(shown.textContent).toContain('2KiB')
     expect(shown.querySelector('a[rel="external"]')!.getAttribute('href')).toContain('bafyp1')
     shown.querySelector<HTMLAnchorElement>('a.icon')!.click()
     await vi.waitFor(() => expect(screen()).toBe('C'))

@@ -5,7 +5,7 @@
   import type { Reference } from '#lib/links.js'
   import { messageOf } from '#lib/errors.js'
   import { navigateOnClick } from '#lib/clicks.js'
-  import { sizeOf } from '#lib/size.js'
+  import { metricize } from '#lib/size.js'
   import { stampOf } from '#lib/stamp.js'
 
   let {
@@ -66,7 +66,7 @@
             {#if version.current}<b class="mark"> current</b>{/if}
           </td>
           <td class="authors">{version.authors.join(', ')}</td>
-          <td class="size">{sizeOf(version.size)}</td>
+          <td class="size">{metricize(version.size, { precision: 1 })}</td>
           <td class="state">
             {version.published ? 'published' : 'unpublished'}
           </td>
