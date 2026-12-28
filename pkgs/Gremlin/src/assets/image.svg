@@ -1,9 +1,29 @@
 <svg version="1.1" viewBox="0 0 74.3 66.5" xmlns="http://www.w3.org/2000/svg">
+  <title>Alternating Sun</title>
+  <style><![CDATA[
+    @property --a {
+      syntax: "<angle>";
+      inherits: false;
+      initial-value: 180deg;
+    }
+    #sun {
+      --r: 31px;
+      transform: translate(
+        calc(50% + var(--r) * cos(var(--a))),
+        calc(65%   - var(--r) * sin(var(--a)))
+      );
+      animation: day 20s linear infinite alternate;
+    }
+    @keyframes day {
+      0%   { --a: 180deg; }
+      100% { --a: 0deg; }
+    }
+  ]]></style>
   <g>
     <rect x="2.88" y="2.88" width="68.5" height="60.7" rx="5.41" ry="8.72" style="fill-rule:evenodd;fill:#83c3ff;paint-order:stroke fill markers;stroke-miterlimit:3.5;stroke-width:5.77;stroke:#000"/>
     <path d="m5.39 53.9 21-26.5 13.8 15 10.8-10.8 18.6 22.2v9.02h-64.3v-9.02" style="fill:#4bbe60"/>
     <path d="m7.19 61.1h60.7v-6.56l-17-20.2-9.43 9.43c-.347.346-.821.543-1.31.529-.491-.0106-.957-.222-1.29-.582l-12.4-13.5-19.3 24.3zm62.5 3.61h-64.3c-.996 0-1.8-.808-1.8-1.8v-9.02c0-.409.138-.804.392-1.12l21-26.5c.328-.413.82-.663 1.35-.681.53-.0212 1.04.194 1.39.582l12.6 13.6 9.49-9.49c.358-.36.849-.547 1.36-.529.506.0247.978.258 1.3.646l18.6 22.2c.272.325.421.734.421 1.16v9.02c0 .995-.808 1.8-1.8 1.8" style="fill:#181e26"/>
+    <circle id="sun" cx="0" cy="14.1" r="4.59" style="fill-rule:evenodd;fill:#f3ba33;paint-order:stroke fill markers;stroke-linejoin:round;stroke-miterlimit:3.5;stroke-width:5.5;stroke:#000"/>
     <path d="m3.16 55 24-26.9 12.8 14.5 10.8-10.2 20.3 23.4-5.21 7.44-58.8-.106z" style="fill-rule:evenodd;fill:#05ae34;paint-order:stroke fill markers;stroke-linejoin:round;stroke-miterlimit:3.5;stroke-width:5.77;stroke:#000"/>
-    <circle cx="55.1" cy="14.1" r="4.59" style="fill-rule:evenodd;fill:#f3ba33;paint-order:stroke fill markers;stroke-linejoin:round;stroke-miterlimit:3.5;stroke-width:5.5;stroke:#000"/>
   </g>
 </svg>
