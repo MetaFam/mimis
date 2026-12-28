@@ -1339,14 +1339,14 @@ describe('Contents & one Content (US2)', () => {
   })
 
   it('shows what can’t be shown inline by its icon & details, which open the Contents (FR-017)', async () => {
-    await at([file('p1', 'application/pdf', 2048), ...three])
+    await at([file('p1', 'application/zip', 2048), ...three])
     const shown = await vi.waitFor(() => {
       const found = document.querySelector<HTMLElement>('[data-screen="B"]')
       expect(found).not.toBeNull()
       return found!
     })
     expect(shown.textContent).toContain('hat')
-    expect(shown.textContent).toContain('application/pdf')
+    expect(shown.textContent).toContain('application/zip')
     expect(shown.textContent).toContain('2KiB')
     expect(shown.querySelector('a[rel="external"]')!.getAttribute('href')).toContain('bafyp1')
     shown.querySelector<HTMLAnchorElement>('a.icon')!.click()
@@ -1354,13 +1354,13 @@ describe('Contents & one Content (US2)', () => {
   })
 
   it('shows what can’t be shown inline on D the same way', async () => {
-    await at([...three, file('p1', 'application/pdf')], { screen: 'content', content: 'p1' })
+    await at([...three, file('p1', 'application/zip')], { screen: 'content', content: 'p1' })
     const shown = await vi.waitFor(() => {
       const found = document.querySelector<HTMLElement>('[data-screen="D"]')
       expect(found).not.toBeNull()
       return found!
     })
-    expect(shown.textContent).toContain('application/pdf')
+    expect(shown.textContent).toContain('application/zip')
     shown.querySelector<HTMLAnchorElement>('a.icon')!.click()
     await vi.waitFor(() => expect(screen()).toBe('C'))
   })

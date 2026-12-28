@@ -144,6 +144,8 @@
               content={shown.content}
               {version}
               name={path.at(-1) ?? ''}
+              {path}
+              {published}
               href={hrefTo(back)}
               open={() => view = back}
               menu={published ? undefined : (evt) => (

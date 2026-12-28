@@ -36,6 +36,7 @@
 		"ignore": "^7.0.5",
 		"jiti": "^2.7.0",
 		"kubo-rpc-client": "^6.0.2",
+		"marked": "^18.4.2",
 		"mipd": "^0.0.7",
 		"multiformats": "^13.4.2",
 		"uqr": "^0.1.3",
